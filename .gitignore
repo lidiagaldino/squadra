@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+
+/.agents/
+/docs/
+
+backend/target/
+.pnpm-store/
+
+.DS_Store
