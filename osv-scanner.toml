@@ -1,0 +1,4 @@
+[[IgnoredVulns]]
+id = "GHSA-frpp-8pwq-hjrx"
+effectiveUntil = 2027-03-11
+reason = "Quarkus 3.40 supports Hibernate Reactive 3.4; 3.4.10.Final contains the upstream fix from https://github.com/hibernate/hibernate-reactive/commit/cd7f104e10de918004707ca0e26e3840976f780a, which rolls back open transactions before closing connections. OSV's Maven range still flags this fixed 3.4 artifact. Recheck advisory metadata and the supported Quarkus platform before expiry."
