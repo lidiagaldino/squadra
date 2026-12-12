@@ -1,49 +1,60 @@
 # Squadra
 
-Monólito modular para gestão de campeonatos, com API Quarkus reativa e
-aplicação web Next.js. A implementação atual está na fundação técnica I00; não
-há funcionalidades de negócio.
+A modular monolith for managing sports tournaments. It includes a reactive
+Quarkus API and a Next.js web application. The current codebase provides the
+I00 technical foundation and contains no business features.
 
-## Stack inicial
+## Technology stack
 
-- Backend: Java 21, Quarkus Reactive, Hibernate Reactive, Mutiny, PostgreSQL e
-  Flyway. Consulte [backend/README.md](backend/README.md).
-- Frontend: Node.js 26.15.0 LTS, pnpm 12.27.0, Next.js App Router, TypeScript strict,
-  Tailwind CSS e shadcn/ui. Consulte [frontend/README.md](frontend/README.md).
-- Telemetria: OpenTelemetry com exportação OTLP configurada por ambiente.
+- Backend: Java 21, Quarkus Reactive, Hibernate Reactive, Mutiny, PostgreSQL,
+  and Flyway. See [backend/README.md](backend/README.md).
+- Frontend: Node.js 26.15.0 LTS, pnpm 12.27.0, Next.js App Router, strict
+  TypeScript, Tailwind CSS, and shadcn/ui. See
+  [frontend/README.md](frontend/README.md).
+- Observability: OpenTelemetry with OTLP export configured through environment
+  variables.
+- The browser never calls the Quarkus API directly. Next.js makes all backend
+  requests server-side.
 
-## Validações locais
+## Local validation
 
-    test -f .env || cp .env.example .env
-    docker compose up -d postgres otel-collector
-    ./backend/mvnw -f backend/pom.xml verify
-    cd frontend
-    pnpm install --frozen-lockfile
-    pnpm lint
-    pnpm typecheck
-    pnpm test
-    pnpm build
+Run these commands from the repository root:
 
-O Compose inicia PostgreSQL em `localhost:55433` e o Collector em
-`localhost:4317` (OTLP/gRPC), `localhost:4318` (OTLP/HTTP) e
-`localhost:13133` (health check). PostgreSQL mantém os dados no volume
-`squadra-local_postgres-data-v18`; `docker compose down` preserva esse volume.
-Use `docker compose down -v` somente quando quiser apagar explicitamente o banco
-local. O backend usa PostgreSQL real nos testes de integração. A CI está
-definida em `.github/workflows/ci.yml`; deploy externo permanece bloqueado até a
-escolha e aprovação de hospedagem.
+```sh
+test -f .env || cp .env.example .env
+docker compose up -d postgres otel-collector
+./backend/mvnw -f backend/pom.xml verify
+cd frontend
+pnpm install --frozen-lockfile
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
 
-## Preparação local para homologação
+Compose starts PostgreSQL on `localhost:55433` and the Collector on
+`localhost:4317` (OTLP/gRPC), `localhost:4318` (OTLP/HTTP), and
+`localhost:13133` (health check). PostgreSQL stores data in the
+`squadra-local_postgres-data-v18` volume. `docker compose down` preserves this
+volume. Use `docker compose down -v` only when you want to delete the local
+database. Backend integration tests use a real PostgreSQL instance. CI is
+defined in `.github/workflows/ci.yml`. External deployment remains blocked
+until hosting is selected and approved.
 
-Copie `.env.homologation.example` para `.env.homologation` e defina uma senha
-local para `DB_PASSWORD`. Esse arquivo local é ignorado pelo Git.
+## Local homologation preparation
 
-    docker compose --project-name squadra-homologation --env-file .env.homologation -f compose.yaml -f compose.homologation.yaml config
-    docker compose --project-name squadra-homologation --env-file .env.homologation -f compose.yaml -f compose.homologation.yaml up --build -d
-    curl -fsS http://127.0.0.1:3001/
-    docker compose --project-name squadra-homologation --env-file .env.homologation -f compose.yaml -f compose.homologation.yaml ps
-    docker compose --project-name squadra-homologation --env-file .env.homologation -f compose.yaml -f compose.homologation.yaml down
+Copy `.env.homologation.example` to `.env.homologation` and set a local value
+for `DB_PASSWORD`. Git ignores this local file.
 
-A preparação executa somente containers locais: o frontend é publicado em
-loopback, a API fica restrita à rede Compose e o PostgreSQL/Collector usam
-portas locais configuráveis. Não há publicação de imagens ou deploy externo.
+```sh
+docker compose --project-name squadra-homologation --env-file .env.homologation -f compose.yaml -f compose.homologation.yaml config
+docker compose --project-name squadra-homologation --env-file .env.homologation -f compose.yaml -f compose.homologation.yaml up --build -d
+curl -fsS http://127.0.0.1:3001/
+docker compose --project-name squadra-homologation --env-file .env.homologation -f compose.yaml -f compose.homologation.yaml ps
+docker compose --project-name squadra-homologation --env-file .env.homologation -f compose.yaml -f compose.homologation.yaml down
+```
+
+This setup runs local containers only. The web application binds to loopback;
+the API is available only on the Compose network; PostgreSQL and the Collector
+use configurable loopback ports. It does not publish images or deploy to an
+external environment.
