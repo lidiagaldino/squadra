@@ -1,31 +1,32 @@
-# Backend — Squadra
+# Squadra backend
 
-## Requisitos locais
+## Local requirements
 
-- Java 21 LTS
-- Docker com suporte a Testcontainers para os testes de integração
-- O Maven Wrapper baixa a distribuição Maven fixada pelo projeto
+- Java 21 LTS.
+- Docker with Testcontainers support for integration tests.
+- The Maven Wrapper downloads the Maven distribution pinned by the project.
 
-## Executar os testes
+## Run the tests
 
-Na raiz do repositório:
+Run this command from the repository root:
 
 ```sh
 ./backend/mvnw -f backend/pom.xml verify
 ```
 
-Os testes iniciam um PostgreSQL real via Quarkus Dev Services, aplicam as migrations Flyway e verificam a conexão pelo cliente reativo.
+Tests start a real PostgreSQL instance through Quarkus Dev Services, apply the
+Flyway migrations, and verify the connection through the reactive client.
 
-## Executar em desenvolvimento
+## Run in development mode
 
-Na raiz do repositório, inicie PostgreSQL e Collector:
+Start PostgreSQL and the Collector from the repository root:
 
 ```sh
 test -f .env || cp .env.example .env
 docker compose up -d postgres otel-collector
 ```
 
-Em outra sessão, carregue as mesmas credenciais locais e execute o Quarkus:
+In another terminal, load the same local credentials and start Quarkus:
 
 ```sh
 set -a
@@ -34,13 +35,17 @@ set +a
 ./backend/mvnw -f backend/pom.xml quarkus:dev
 ```
 
-Endpoints técnicos disponíveis:
+## Technical endpoints
 
 - `GET /api/v1/bootstrap`
 - `GET /q/health/live`
 - `GET /q/health/ready`
 
-O backend envia telemetria OTLP/gRPC para `OTEL_EXPORTER_OTLP_ENDPOINT` (padrão local: `http://localhost:4317`). A exportação é assíncrona; Collector indisponível não interrompe respostas HTTP. O Dev Service automático de observabilidade do Quarkus fica desativado no perfil `dev` para usar o Collector do Compose.
+The backend sends OTLP/gRPC telemetry to `OTEL_EXPORTER_OTLP_ENDPOINT`, which
+defaults to `http://localhost:4317` for local development. Export is
+asynchronous; an unavailable Collector does not interrupt HTTP responses.
+Quarkus automatic observability Dev Services are disabled in the `dev` profile
+so the application uses the Collector from Compose.
 
-O health check do Collector responde em `http://localhost:13133/`. Para
-encerrar os serviços locais sem apagar o banco, execute `docker compose down`.
+The Collector health check is available at `http://localhost:13133/`. Run
+`docker compose down` to stop local services without deleting the database.

@@ -1,40 +1,49 @@
-# Aplicação web Squadra
+# Squadra web application
 
-Aplicação Next.js App Router da fundação técnica. A página inicial consulta
-GET /api/v1/bootstrap no servidor Next.js; o navegador não chama a API
-Quarkus diretamente.
+This Next.js App Router application is part of the technical foundation. The
+home page requests `GET /api/v1/bootstrap` from the Next.js server; the browser
+never calls the Quarkus API directly.
 
-## Requisitos
+## Requirements
 
-- Node.js 26.15.0 LTS, indicado no arquivo .nvmrc da raiz.
-- pnpm 12.27.0, fixado em package.json.
-- Backend disponível em http://localhost:8081 para ver o estado de sucesso.
+- Node.js 26.15.0 LTS, as specified in the root `.nvmrc` file.
+- pnpm 12.27.0, pinned in `package.json`.
+- The backend must be available at `http://localhost:8081` to show a successful
+  status.
 
-## Executar localmente
+## Run locally
 
-Na raiz, selecione a versão do Node indicada:
+From the repository root, select the pinned Node.js version:
 
-    nvm use
-    npm install --global pnpm@12.27.0
+```sh
+nvm use
+npm install --global pnpm@12.27.0
+```
 
-Depois, em frontend/:
+Then run these commands from `frontend/`:
 
-    pnpm install --frozen-lockfile
-    cp .env.example .env.local
-    pnpm dev
+```sh
+pnpm install --frozen-lockfile
+cp .env.example .env.local
+pnpm dev
+```
 
-Abra http://localhost:3000. Se o backend estiver fora do ar, a página
-apresentará uma mensagem segura em português.
+Open `http://localhost:3000`. If the backend is unavailable, the page displays
+a safe message in Portuguese.
 
-SQUADRA_API_URL é consumida somente no servidor Next.js.
-OTEL_EXPORTER_OTLP_ENDPOINT configura a exportação OTLP/HTTP da aplicação web
-(porta padrão 4318). O Quarkus usa OTLP/gRPC na porta 4317. Na raiz, use
-`docker compose up -d postgres otel-collector` para iniciar o Collector local;
-seu health check está disponível em `http://localhost:13133/`.
+The Next.js server reads `SQUADRA_API_URL`. The web application exports
+OTLP/HTTP telemetry to `OTEL_EXPORTER_OTLP_ENDPOINT` (default port 4318).
+Quarkus uses OTLP/gRPC on port 4317. From the repository root, run
+`docker compose up -d postgres otel-collector` to start the local Collector.
+Its health check is available at `http://localhost:13133/`.
 
-## Verificações
+## Checks
 
-    pnpm lint
-    pnpm typecheck
-    pnpm test
-    pnpm build
+Run these commands from `frontend/`:
+
+```sh
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
