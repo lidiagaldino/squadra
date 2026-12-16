@@ -16,6 +16,8 @@ export class ChampionshipApiError extends Error {
       | "forbidden"
       | "invalid"
       | "conflict"
+      | "stale-version"
+      | "precondition-required"
       | "unavailable",
   ) {
     super(kind);
@@ -117,6 +119,8 @@ function mapResponseError(status: number): ChampionshipApiError {
   if (status === 400 || status === 422)
     return new ChampionshipApiError("invalid");
   if (status === 409) return new ChampionshipApiError("conflict");
+  if (status === 412) return new ChampionshipApiError("stale-version");
+  if (status === 428) return new ChampionshipApiError("precondition-required");
   return new ChampionshipApiError("unavailable");
 }
 

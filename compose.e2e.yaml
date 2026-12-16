@@ -7,8 +7,8 @@ services:
       POSTGRES_PASSWORD: e2e-only-database-password
     ports:
       - "127.0.0.1:${SQUADRA_E2E_DB_PORT:-55435}:5432"
-    tmpfs:
-      - /var/lib/postgresql
+    volumes:
+      - e2e-postgres-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 3s
@@ -45,3 +45,6 @@ services:
       - "127.0.0.1:${SQUADRA_E2E_OTEL_GRPC_PORT:-4321}:4317"
       - "127.0.0.1:${SQUADRA_E2E_OTEL_HTTP_PORT:-4322}:4318"
       - "127.0.0.1:${SQUADRA_E2E_OTEL_HEALTH_PORT:-13135}:13133"
+
+volumes:
+  e2e-postgres-data:

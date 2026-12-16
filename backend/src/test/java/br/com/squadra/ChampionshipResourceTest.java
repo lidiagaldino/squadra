@@ -40,6 +40,23 @@ class ChampionshipResourceTest {
 
   @Inject PgPool pool;
 
+  @Test
+  void publishesChampionshipUpdatePreconditionContractInOpenApi() {
+    String openApi =
+        given()
+            .accept("application/json")
+            .get("/q/openapi?format=json")
+            .then()
+            .statusCode(200)
+            .extract()
+            .asString();
+
+    assertTrue(openApi.contains("If-Match"));
+    assertTrue(openApi.contains("\"412\""));
+    assertTrue(openApi.contains("\"428\""));
+    assertTrue(openApi.contains("application/problem+json"));
+  }
+
   @BeforeEach
   void clearChampionships() {
     execute("DELETE FROM championship_members");
@@ -399,10 +416,10 @@ class ChampionshipResourceTest {
 
     patch(ownerToken, championshipId.toString(), "\"0\"", "{\"name\":\"Stale overwrite\"}")
         .then()
-        .statusCode(409)
+        .statusCode(412)
         .contentType("application/problem+json");
     assertProblem(
-        patch(otherToken, championshipId.toString(), "\"1\"", "{\"name\":\"Spoofed\"}"), 404);
+        patch(otherToken, championshipId.toString(), "\"999\"", "{\"name\":\"Spoofed\"}"), 404);
     getDetails(ownerToken, championshipId.toString())
         .then()
         .statusCode(200)
@@ -446,7 +463,7 @@ class ChampionshipResourceTest {
         UUID.fromString(create(token, json("Protected values")).jsonPath().getString("id"));
 
     assertProblem(
-        patch(token, championshipId.toString(), null, "{\"name\":\"Missing ETag\"}"), 400);
+        patch(token, championshipId.toString(), null, "{\"name\":\"Missing ETag\"}"), 428);
     assertProblem(
         patch(token, championshipId.toString(), "W/\"0\"", "{\"name\":\"Weak ETag\"}"), 400);
     assertProblem(
@@ -496,7 +513,7 @@ class ChampionshipResourceTest {
     List<Integer> statuses = List.of(first.get(), second.get());
 
     assertEquals(1, statuses.stream().filter(status -> status == 200).count());
-    assertEquals(1, statuses.stream().filter(status -> status == 409).count());
+    assertEquals(1, statuses.stream().filter(status -> status == 412).count());
     getDetails(token, championshipId.toString())
         .then()
         .statusCode(200)

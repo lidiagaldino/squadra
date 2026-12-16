@@ -40,8 +40,10 @@ class ChampionshipUpdateResourceUnitTest {
 
     when(identity.isAnonymous()).thenReturn(false);
     assertProblem(resource.patch("malformed", "\"0\"", "{}").await().indefinitely(), 404);
-    assertProblem(
-        resource.patch(UUID.randomUUID().toString(), null, "{}").await().indefinitely(), 400);
+    Response missingPrecondition =
+        resource.patch(UUID.randomUUID().toString(), null, "{}").await().indefinitely();
+    assertProblem(missingPrecondition, 428);
+    assertEquals(428, ((ProblemDetails) missingPrecondition.getEntity()).status());
     assertProblem(
         resource.patch(UUID.randomUUID().toString(), "W/\"0\"", "{}").await().indefinitely(), 400);
     assertProblem(
@@ -92,10 +94,10 @@ class ChampionshipUpdateResourceUnitTest {
     assertProblem(resource.patch(id.toString(), "\"0\"", "{}").await().indefinitely(), 403);
     when(useCase.execute(any(), anyLong(), any()))
         .thenReturn(Uni.createFrom().failure(new ChampionshipVersionConflictException()));
-    assertProblem(resource.patch(id.toString(), "\"0\"", "{}").await().indefinitely(), 409);
+    assertProblem(resource.patch(id.toString(), "\"0\"", "{}").await().indefinitely(), 412);
     when(useCase.execute(any(), anyLong(), any()))
         .thenReturn(Uni.createFrom().failure(new OptimisticLockException("internal row detail")));
-    assertProblem(resource.patch(id.toString(), "\"0\"", "{}").await().indefinitely(), 409);
+    assertProblem(resource.patch(id.toString(), "\"0\"", "{}").await().indefinitely(), 412);
     when(useCase.execute(any(), anyLong(), any()))
         .thenReturn(Uni.createFrom().failure(new IllegalArgumentException("bad domain value")));
     assertProblem(resource.patch(id.toString(), "\"0\"", "{}").await().indefinitely(), 400);

@@ -256,7 +256,7 @@ describe("server-side championship listing client", () => {
     expect(result.version).toBe(3);
   });
 
-  it("maps backend optimistic conflicts without exposing its response body", async () => {
+  it("maps stale If-Match responses without exposing the backend body", async () => {
     auth0Mock.getSession.mockResolvedValue({
       user: { sub: "opaque" },
     } as never);
@@ -264,7 +264,7 @@ describe("server-side championship listing client", () => {
       token: "server-only-token",
     } as never);
     fetchMock.mockResolvedValue(
-      new Response("database conflict details", { status: 409 }),
+      new Response("database version details", { status: 412 }),
     );
 
     await expect(
@@ -276,6 +276,43 @@ describe("server-side championship listing client", () => {
         location: null,
         timeZone: "America/Sao_Paulo",
       }),
+    ).rejects.toMatchObject({ kind: "stale-version" });
+  });
+
+  it("maps independent conflicts and missing preconditions separately", async () => {
+    auth0Mock.getSession.mockResolvedValue({
+      user: { sub: "opaque" },
+    } as never);
+    auth0Mock.getAccessToken.mockResolvedValue({
+      token: "server-only-token",
+    } as never);
+    fetchMock
+      .mockResolvedValueOnce(new Response("business conflict", { status: 409 }))
+      .mockResolvedValueOnce(
+        new Response("If-Match required", { status: 428 }),
+      );
+    const fields = {
+      name: "Update",
+      description: null,
+      startDate: null,
+      endDate: null,
+      location: null,
+      timeZone: "America/Sao_Paulo",
+    };
+
+    await expect(
+      updateChampionshipDetails(
+        "11111111-1111-4111-8111-111111111111",
+        3,
+        fields,
+      ),
     ).rejects.toMatchObject({ kind: "conflict" });
+    await expect(
+      updateChampionshipDetails(
+        "11111111-1111-4111-8111-111111111111",
+        3,
+        fields,
+      ),
+    ).rejects.toMatchObject({ kind: "precondition-required" });
   });
 });

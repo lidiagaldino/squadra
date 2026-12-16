@@ -7,7 +7,7 @@ export function editFailureState(
   values: ChampionshipEditState["values"],
 ): ChampionshipEditState {
   if (error instanceof ChampionshipApiError) {
-    if (error.kind === "conflict") {
+    if (error.kind === "stale-version") {
       return {
         kind: "conflict",
         message:
@@ -15,6 +15,18 @@ export function editFailureState(
         errors: {},
         values,
       };
+    }
+    if (error.kind === "precondition-required") {
+      return actionError(
+        values,
+        "Não foi possível confirmar a versão do campeonato. Atualize a página e tente novamente.",
+      );
+    }
+    if (error.kind === "conflict") {
+      return actionError(
+        values,
+        "Esta alteração conflita com uma regra do campeonato. Revise os dados antes de tentar novamente.",
+      );
     }
     if (error.kind === "unauthenticated") {
       return actionError(

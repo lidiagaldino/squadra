@@ -25,6 +25,13 @@ import jakarta.ws.rs.core.Response;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.eclipse.microprofile.openapi.annotations.Operation;
+import org.eclipse.microprofile.openapi.annotations.enums.ParameterIn;
+import org.eclipse.microprofile.openapi.annotations.media.Content;
+import org.eclipse.microprofile.openapi.annotations.media.Schema;
+import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
+import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
+import org.eclipse.microprofile.openapi.annotations.responses.APIResponses;
 import org.hibernate.StaleStateException;
 
 @Path("/api/v1/championships/{id}")
@@ -50,6 +57,75 @@ public class ChampionshipUpdateResource {
 
   @PATCH
   @Consumes("application/merge-patch+json")
+  @Operation(
+      operationId = "updateChampionship",
+      summary = "Update championship metadata",
+      description =
+          "Requires a strong numeric ETag in If-Match. The owner membership is checked before the current version is compared.")
+  @Parameter(
+      name = "If-Match",
+      in = ParameterIn.HEADER,
+      required = true,
+      description = "The current ETag returned by GET, for example \"3\".")
+  @APIResponses({
+    @APIResponse(responseCode = "200", description = "Championship updated"),
+    @APIResponse(
+        responseCode = "400",
+        description = "Malformed If-Match or invalid patch",
+        content =
+            @Content(
+                mediaType = "application/problem+json",
+                schema = @Schema(implementation = ProblemDetails.class))),
+    @APIResponse(
+        responseCode = "401",
+        description = "Authentication required",
+        content =
+            @Content(
+                mediaType = "application/problem+json",
+                schema = @Schema(implementation = ProblemDetails.class))),
+    @APIResponse(
+        responseCode = "403",
+        description = "Membership exists but lacks permission",
+        content =
+            @Content(
+                mediaType = "application/problem+json",
+                schema = @Schema(implementation = ProblemDetails.class))),
+    @APIResponse(
+        responseCode = "404",
+        description = "Championship is missing or outside the caller's membership scope",
+        content =
+            @Content(
+                mediaType = "application/problem+json",
+                schema = @Schema(implementation = ProblemDetails.class))),
+    @APIResponse(
+        responseCode = "409",
+        description = "Independent business conflict",
+        content =
+            @Content(
+                mediaType = "application/problem+json",
+                schema = @Schema(implementation = ProblemDetails.class))),
+    @APIResponse(
+        responseCode = "412",
+        description = "If-Match version is stale",
+        content =
+            @Content(
+                mediaType = "application/problem+json",
+                schema = @Schema(implementation = ProblemDetails.class))),
+    @APIResponse(
+        responseCode = "428",
+        description = "If-Match is required",
+        content =
+            @Content(
+                mediaType = "application/problem+json",
+                schema = @Schema(implementation = ProblemDetails.class))),
+    @APIResponse(
+        responseCode = "500",
+        description = "Unexpected persistence failure",
+        content =
+            @Content(
+                mediaType = "application/problem+json",
+                schema = @Schema(implementation = ProblemDetails.class)))
+  })
   public Uni<Response> patch(
       @PathParam("id") String id, @HeaderParam("If-Match") String ifMatch, String requestBody) {
     if (securityIdentity.isAnonymous()) {
@@ -61,6 +137,14 @@ public class ChampionshipUpdateResource {
       championshipId = UUID.fromString(id);
     } catch (IllegalArgumentException exception) {
       return Uni.createFrom().item(notFound());
+    }
+    if (ifMatch == null) {
+      return Uni.createFrom()
+          .item(
+              problem(
+                  428,
+                  "Pré-condição obrigatória",
+                  "Informe o cabeçalho If-Match retornado pela consulta do campeonato."));
     }
     final long expectedVersion;
     try {
@@ -119,9 +203,9 @@ public class ChampionshipUpdateResource {
     }
     if (isOptimisticLockFailure(failure)) {
       return problem(
-          409,
-          "Conflito de versão",
-          "O campeonato foi alterado desde a última consulta. Recarregue antes de editar.");
+          412,
+          "Pré-condição não atendida",
+          "O campeonato foi alterado desde a última consulta. Revise a versão atual antes de editar.");
     }
     if (failure instanceof IllegalArgumentException) {
       return problem(400, "Dados inválidos", "Revise os campos enviados.");

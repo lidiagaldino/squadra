@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 
@@ -41,6 +42,48 @@ async function checkA11y(page: Page, context: string) {
     })),
     `Acessibilidade: ${context}`,
   ).toEqual([]);
+}
+
+async function tabUntilFocused(
+  page: Page,
+  target: import("@playwright/test").Locator,
+) {
+  for (let count = 0; count < 80; count += 1) {
+    if (
+      await target.evaluate((element) => element === document.activeElement)
+    ) {
+      return;
+    }
+    await page.keyboard.press("Tab");
+  }
+  throw new Error("Keyboard focus did not reach the expected control.");
+}
+
+function controlDisposableService(...args: string[]) {
+  const project = process.env.SQUADRA_E2E_COMPOSE_PROJECT;
+  const composeFile = process.env.SQUADRA_E2E_COMPOSE_FILE;
+  if (process.env.SQUADRA_E2E !== "true" || !project || !composeFile) {
+    throw new Error(
+      "Service controls are available only in the disposable E2E environment.",
+    );
+  }
+  return execFileSync(
+    "docker",
+    ["compose", "--project-name", project, "-f", composeFile, ...args],
+    { encoding: "utf8", stdio: "pipe", maxBuffer: 4 * 1024 * 1024 },
+  );
+}
+
+async function expectNoHorizontalOverflow(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 900 });
+  const dimensions = await page.evaluate(() => ({
+    clientWidth: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+  }));
+  expect(
+    dimensions.scrollWidth,
+    `horizontal overflow at ${width}px`,
+  ).toBeLessThanOrEqual(dimensions.clientWidth);
 }
 
 test("public landing, login entry, keyboard access and unauthenticated routes", async ({
@@ -159,7 +202,37 @@ test("authenticated championship lifecycle, authorization, isolation and conflic
 
   await login(page);
   const sessionCookies = await page.context().cookies();
-  expect(sessionCookies.some((cookie) => cookie.httpOnly)).toBeTruthy();
+  const authSessionCookies = sessionCookies.filter((cookie) =>
+    /^__session(?:__\d+)?$/.test(cookie.name),
+  );
+  expect(authSessionCookies.length).toBeGreaterThan(0);
+  expect(authSessionCookies.every((cookie) => cookie.httpOnly)).toBeTruthy();
+  const dashboardResponse = await page.goto("/dashboard");
+  const requestHeaders = await dashboardResponse?.request().allHeaders();
+  expect(requestHeaders).toBeDefined();
+  const cookieHeader = requestHeaders?.cookie ?? "";
+  const sessionCookiePairs = cookieHeader
+    .split(/;\s*/)
+    .filter((cookie) => /^__session(?:__\d+)?=/.test(cookie));
+  const sessionCookieHeaderBytes = Buffer.byteLength(
+    sessionCookiePairs.join("; "),
+  );
+  const totalRequestHeaderBytes = Object.entries(requestHeaders ?? {}).reduce(
+    (total, [name, value]) =>
+      total + Buffer.byteLength(`${name}: ${value}\r\n`),
+    0,
+  );
+  test.info().annotations.push({
+    type: "disposable-oidc-header-metrics",
+    description: `sessionCookieChunks=${sessionCookiePairs.length}; sessionCookieHeaderBytes=${sessionCookieHeaderBytes}; totalRequestHeaderBytes=${totalRequestHeaderBytes}`,
+  });
+  console.info(
+    `[session-metrics: disposable OIDC] chunks=${sessionCookiePairs.length}; cookieHeaderBytes=${sessionCookieHeaderBytes}; totalRequestHeaderBytes=${totalRequestHeaderBytes}`,
+  );
+  expect(sessionCookiePairs.length).toBeGreaterThan(0);
+  await expect(
+    page.getByRole("heading", { name: "Meus campeonatos" }),
+  ).toBeVisible();
   const accessTokenEndpoint = await page.evaluate(async () => {
     const response = await fetch("/auth/access-token");
     return { status: response.status, body: await response.text() };
@@ -174,18 +247,35 @@ test("authenticated championship lifecycle, authorization, isolation and conflic
 
   await page.goto("/championships/new");
   await checkA11y(page, "championship creation form");
+  const nameInput = page.getByLabel("Nome do campeonato *");
+  const descriptionInput = page.getByLabel("Descrição (opcional)");
+  const startDateInput = page.getByLabel("Data inicial (opcional)");
+  const endDateInput = page.getByLabel("Data final (opcional)");
+  const locationInput = page.getByLabel("Local (opcional)");
+  const timeZoneInput = page.getByLabel("Fuso horário *");
+  const createButton = page.getByRole("button", { name: "Criar campeonato" });
+  await tabUntilFocused(page, nameInput);
+  await tabUntilFocused(page, descriptionInput);
+  await tabUntilFocused(page, startDateInput);
+  await tabUntilFocused(page, endDateInput);
+  await tabUntilFocused(page, locationInput);
+  await tabUntilFocused(page, timeZoneInput);
+  await tabUntilFocused(page, createButton);
   const championshipName = `E2E Cup ${Date.now()}`;
-  await page.getByLabel("Nome do campeonato *").fill(championshipName);
-  await page.getByLabel("Data inicial (opcional)").fill("2026-06-01");
-  await page.getByRole("button", { name: "Criar campeonato" }).click();
+  await nameInput.fill(championshipName);
+  await startDateInput.fill("2026-06-01");
+  await createButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#championship-start-date-error")).toBeVisible();
   await expect(page.locator("#championship-start-date-error")).toHaveText(
     "Informe as duas datas ou deixe ambas em branco.",
   );
   await expect(page.locator("#championship-end-date-error")).toHaveText(
     "Informe as duas datas ou deixe ambas em branco.",
   );
-  await page.getByLabel("Data inicial (opcional)").fill("");
-  await page.getByRole("button", { name: "Criar campeonato" }).click();
+  await startDateInput.fill("");
+  await createButton.focus();
+  await page.keyboard.press("Enter");
   await expect(
     page.getByRole("heading", { name: championshipName }),
   ).toBeVisible();
@@ -214,6 +304,10 @@ test("authenticated championship lifecycle, authorization, isolation and conflic
   await contextB.close();
 
   await page.goto(`${detailUrl}/edit`);
+  for (const width of [360, 390, 720, 768, 1024, 1440]) {
+    await expectNoHorizontalOverflow(page, width);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   await checkA11y(page, "championship edit form");
   const originalValue = await page
     .getByLabel("Nome do campeonato *")
@@ -233,9 +327,11 @@ test("authenticated championship lifecycle, authorization, isolation and conflic
   await concurrentPage
     .getByLabel("Nome do campeonato *")
     .fill("Stale overwrite");
-  await concurrentPage
-    .getByRole("button", { name: "Salvar alterações" })
-    .click();
+  const staleSaveButton = concurrentPage.getByRole("button", {
+    name: "Salvar alterações",
+  });
+  await staleSaveButton.focus();
+  await concurrentPage.keyboard.press("Enter");
   await expect(
     concurrentPage
       .locator('[role="alert"][data-slot="alert"]')
@@ -297,4 +393,94 @@ test("organizer session expires and protected details stay inaccessible", async 
   await page.waitForTimeout(62_000);
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/login$/);
+});
+
+test("collector outage does not block championship writes and telemetry recovers", async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const name = `Collector Outage ${Date.now()}`;
+  controlDisposableService("stop", "otel-collector");
+  try {
+    await page.goto("/championships/new");
+    await page.getByLabel("Nome do campeonato *").fill(name);
+    await page.getByRole("button", { name: "Criar campeonato" }).click();
+    await expect(page.getByRole("heading", { name })).toBeVisible();
+
+    await page
+      .getByRole("link", { name: "Ver detalhes do campeonato" })
+      .click();
+    await page.getByRole("link", { name: "Editar informações" }).click();
+    await page.getByLabel("Nome do campeonato *").fill(`${name} Edited`);
+    await page.getByRole("button", { name: "Salvar alterações" }).click();
+    await expect(
+      page.getByRole("heading", { name: `${name} Edited` }),
+    ).toBeVisible();
+  } finally {
+    controlDisposableService("up", "-d", "--wait", "otel-collector");
+  }
+
+  const healthUrl = `http://127.0.0.1:${process.env.SQUADRA_E2E_OTEL_HEALTH_PORT ?? "13135"}/`;
+  await expect
+    .poll(async () => (await request.get(healthUrl)).status())
+    .toBe(200);
+  await page.goto("/dashboard");
+  await expect(
+    page.getByRole("link", { name: `Ver detalhes: ${name} Edited` }),
+  ).toBeVisible();
+  const collectorOutput = controlDisposableService(
+    "logs",
+    "--no-color",
+    "otel-collector",
+  );
+  expect(collectorOutput).toMatch(/"spans"\s*:\s*[1-9]\d*/i);
+});
+
+test("database outage is sanitized and the organizer can retry after recovery", async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  await page.goto("/championships/new");
+  const name = `Database Recovery ${Date.now()}`;
+  await page.getByLabel("Nome do campeonato *").fill(name);
+  await page.getByRole("button", { name: "Criar campeonato" }).click();
+  const detailsLink = page.getByRole("link", {
+    name: "Ver detalhes do campeonato",
+  });
+  const detailPath = await detailsLink.getAttribute("href");
+  expect(detailPath).toMatch(/^\/championships\/[0-9a-f-]{36}$/i);
+  await detailsLink.click();
+  await expect(page).toHaveURL(/\/championships\/[0-9a-f-]{36}$/i);
+  await page.getByRole("link", { name: "Editar informações" }).click();
+  const updatedName = `${name} Recovered`;
+  await page.getByLabel("Nome do campeonato *").fill(updatedName);
+
+  controlDisposableService("stop", "postgres");
+  try {
+    await page.getByRole("button", { name: "Salvar alterações" }).click();
+    const databaseError = page.locator('[role="alert"][data-slot="alert"]');
+    await expect(databaseError).toContainText(
+      "Não foi possível salvar as alterações.",
+    );
+    await expect(databaseError).not.toContainText(
+      /database|postgres|password|exception/i,
+    );
+    await expect(page.getByLabel("Nome do campeonato *")).toHaveValue(
+      updatedName,
+    );
+  } finally {
+    controlDisposableService("up", "-d", "--wait", "postgres");
+  }
+
+  await expect
+    .poll(async () =>
+      (await request.get("http://127.0.0.1:8081/q/health/ready")).status(),
+    )
+    .toBe(200);
+  await page.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect(page.getByRole("heading", { name: updatedName })).toBeVisible();
+  await page.goto(detailPath as string);
+  await expect(page.getByRole("heading", { name: updatedName })).toBeVisible();
 });

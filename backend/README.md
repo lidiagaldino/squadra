@@ -48,6 +48,15 @@ Auth0 values or a real tenant.
 - `GET /q/health/live`
 - `GET /q/health/ready`
 
+Championship editing uses `PATCH /api/v1/championships/{id}` with
+`Content-Type: application/merge-patch+json` and the strong quoted `ETag` from
+the latest details response in `If-Match`. The API returns `400` for malformed
+preconditions or patch data, `428` when `If-Match` is missing, `404` when the
+championship is outside the caller's membership scope, `403` for an existing
+membership without edit permission, `412` for a stale version, and `409` only
+for an independent business conflict. Authorization is checked before the
+version comparison. Errors use `application/problem+json`.
+
 The backend sends OTLP/gRPC telemetry to `OTEL_EXPORTER_OTLP_ENDPOINT`, which
 defaults to `http://localhost:4317` for local development. Export is
 asynchronous; an unavailable Collector does not interrupt HTTP responses.

@@ -73,12 +73,20 @@ Run the isolated suite from `frontend/`:
 pnpm test:e2e
 ```
 
-The script creates a uniquely named Docker Compose project with temporary
+The script creates a uniquely named Docker Compose project with disposable
 PostgreSQL, Keycloak, Mailpit, and OpenTelemetry Collector services, starts the
-real Next.js and Quarkus applications, and removes only its own test containers
-on exit. Test users, credentials, database files, and mailbox contents are
-disposable fixtures; they are never shared with or loaded by production. The
+real Next.js and Quarkus applications, and removes only its own project,
+including its named database volume, on exit. Test users, credentials, database
+files, and mailbox contents are disposable fixtures; they are never shared with or loaded by production. The
 suite does not require a real Auth0 tenant or external accounts.
+It also exercises collector failure during create/edit, database failure with
+a sanitized form error and manual retry after recovery, keyboard-only form
+submission, and responsive reflow widths. These scenarios control only the
+uniquely named disposable test Compose project.
+
+The edit screen preserves entered values after a `412` stale-version response
+and offers explicit conflict recovery; `409` is displayed as an independent
+business conflict, while missing `If-Match` (`428`) requests a page refresh.
 
 ## Checks
 

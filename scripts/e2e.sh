@@ -4,6 +4,8 @@ set -eu
 repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 compose_project="squadra-e2e-$$"
 compose_file="$repository_root/compose.e2e.yaml"
+export SQUADRA_E2E_COMPOSE_PROJECT="$compose_project"
+export SQUADRA_E2E_COMPOSE_FILE="$compose_file"
 
 export SQUADRA_E2E_DB_PORT="${SQUADRA_E2E_DB_PORT:-55435}"
 export SQUADRA_E2E_OIDC_PORT="${SQUADRA_E2E_OIDC_PORT:-8180}"
@@ -29,7 +31,7 @@ cleanup() {
     docker compose --project-name "$compose_project" -f "$compose_file" logs --no-color keycloak > "$SQUADRA_E2E_IDP_LOG" 2>&1 || true
     printf 'Disposable OIDC provider output captured at %s\n' "$SQUADRA_E2E_IDP_LOG"
   fi
-  docker compose --project-name "$compose_project" -f "$compose_file" down --remove-orphans
+  docker compose --project-name "$compose_project" -f "$compose_file" down --remove-orphans --volumes
 }
 trap cleanup EXIT HUP INT TERM
 
