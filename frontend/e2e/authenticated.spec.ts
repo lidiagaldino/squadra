@@ -1,0 +1,504 @@
+import { execFileSync } from "node:child_process";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page, test } from "@playwright/test";
+
+const organizerA = {
+  email: "organizer-a@squadra.test",
+  password: "SquadraE2e!2026Alpha",
+};
+const organizerB = {
+  email: "organizer-b@squadra.test",
+  password: "SquadraE2e!2026Beta",
+};
+const mailpitUrl = `http://127.0.0.1:${process.env.SQUADRA_E2E_MAILPIT_PORT ?? "8025"}`;
+
+async function login(page: Page, credentials = organizerA) {
+  await page.goto("/login");
+  await page.getByRole("link", { name: "Entrar com Auth0" }).click();
+  await page.locator("#username").fill(credentials.email);
+  await page.locator("#password").fill(credentials.password);
+  await page.locator("#kc-login").click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(
+    page.getByRole("heading", { name: "Meus campeonatos" }),
+  ).toBeVisible();
+}
+
+async function checkA11y(page: Page, context: string) {
+  const result = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+
+  expect(
+    result.violations.map(({ id, impact, nodes }) => ({
+      id,
+      impact,
+      nodes: nodes.map(({ target, html, failureSummary, any }) => ({
+        target,
+        html,
+        failureSummary,
+        checks: any.map(({ message, data }) => ({ message, data })),
+      })),
+    })),
+    `Acessibilidade: ${context}`,
+  ).toEqual([]);
+}
+
+async function tabUntilFocused(
+  page: Page,
+  target: import("@playwright/test").Locator,
+) {
+  for (let count = 0; count < 80; count += 1) {
+    if (
+      await target.evaluate((element) => element === document.activeElement)
+    ) {
+      return;
+    }
+    await page.keyboard.press("Tab");
+  }
+  throw new Error("Keyboard focus did not reach the expected control.");
+}
+
+function controlDisposableService(...args: string[]) {
+  const project = process.env.SQUADRA_E2E_COMPOSE_PROJECT;
+  const composeFile = process.env.SQUADRA_E2E_COMPOSE_FILE;
+  if (process.env.SQUADRA_E2E !== "true" || !project || !composeFile) {
+    throw new Error(
+      "Service controls are available only in the disposable E2E environment.",
+    );
+  }
+  return execFileSync(
+    "docker",
+    ["compose", "--project-name", project, "-f", composeFile, ...args],
+    { encoding: "utf8", stdio: "pipe", maxBuffer: 4 * 1024 * 1024 },
+  );
+}
+
+async function expectNoHorizontalOverflow(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 900 });
+  const dimensions = await page.evaluate(() => ({
+    clientWidth: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+  }));
+  expect(
+    dimensions.scrollWidth,
+    `horizontal overflow at ${width}px`,
+  ).toBeLessThanOrEqual(dimensions.clientWidth);
+}
+
+test("public landing, login entry, keyboard access and unauthenticated routes", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByRole("main")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Começar agora" })).toBeVisible();
+  await checkA11y(page, "landing page");
+
+  await page.keyboard.press("Tab");
+  await expect(page.locator(":focus")).toHaveAccessibleName("Squadra");
+  for (let tab = 0; tab < 4; tab += 1) {
+    await page.keyboard.press("Tab");
+  }
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(
+    page.getByRole("heading", {
+      name: "Entre na sua conta ou crie um novo perfil",
+    }),
+  ).toBeVisible();
+  await checkA11y(page, "authentication entry page");
+
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/\/login$/);
+});
+
+test("registration and password recovery use the disposable OIDC provider", async ({
+  browser,
+  page,
+  request,
+}) => {
+  const email = `e2e-${Date.now()}@squadra.test`;
+  const password = "SquadraE2e!2026New";
+
+  await page.goto("/login");
+  await page.getByRole("link", { name: "Criar conta gratuita" }).click();
+  await page.getByRole("link", { name: /Register|Registrar/i }).click();
+  await page.locator("#username").fill(email);
+  await page.locator("#firstName").fill("E2E");
+  await page.locator("#lastName").fill("Organizer");
+  await page.locator("#email").fill(email);
+  await page.locator("#password").fill(password);
+  await page.locator("#password-confirm").fill(password);
+  await page.getByRole("button", { name: "Register" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(
+    page.getByRole("heading", { name: "Meus campeonatos" }),
+  ).toBeVisible();
+
+  await page.goto("/auth/logout");
+  await page.goto("/login");
+  await page.getByRole("link", { name: "Esqueci minha senha" }).click();
+  await page
+    .getByRole("link", { name: /Forgot Password|Esqueceu a senha/i })
+    .click();
+  await page.locator("#username").fill(email);
+  await page.getByRole("button", { name: "Submit" }).click();
+  await expect(
+    page.getByText(
+      "You should receive an email shortly with further instructions.",
+    ),
+  ).toBeVisible();
+
+  const messagesResponse = await request.get(
+    `${mailpitUrl}/api/v1/messages?limit=20`,
+  );
+  expect(messagesResponse.ok()).toBeTruthy();
+  const messages = (await messagesResponse.json()) as {
+    messages?: Array<{ ID?: string; Subject?: string }>;
+  };
+  const recoveryMessage = messages.messages?.find(({ Subject }) =>
+    /password|senha/i.test(Subject ?? ""),
+  );
+  expect(recoveryMessage?.ID).toBeTruthy();
+
+  const messageResponse = await request.get(
+    `${mailpitUrl}/api/v1/message/${recoveryMessage?.ID}`,
+  );
+  const message = (await messageResponse.json()) as {
+    HTML?: string;
+    Text?: string;
+  };
+  const resetUrl = `${message.Text ?? ""}\n${message.HTML ?? ""}`
+    .match(
+      /https?:\/\/localhost(?::\d+)?\/realms\/squadra-e2e\/login-actions\/action-token\?[^\s<>"']+/,
+    )?.[0]
+    ?.replaceAll("&amp;", "&");
+  expect(resetUrl).toBeTruthy();
+  await page.goto(resetUrl as string);
+  await page.locator("#password-new").fill("SquadraE2e!2026Reset");
+  await page.locator("#password-confirm").fill("SquadraE2e!2026Reset");
+  await page.getByRole("button", { name: "Submit" }).click();
+  const loginContext = await browser.newContext();
+  const loginPage = await loginContext.newPage();
+  await loginPage.goto("/login");
+  await loginPage.getByRole("link", { name: "Entrar com Auth0" }).click();
+  await loginPage.locator("#username").fill(email);
+  await loginPage.locator("#password").fill("SquadraE2e!2026Reset");
+  await loginPage.locator("#kc-login").click();
+  await expect(loginPage).toHaveURL(/\/dashboard$/);
+  await loginContext.close();
+});
+
+test("authenticated championship lifecycle, authorization, isolation and conflict recovery", async ({
+  browser,
+  page,
+}) => {
+  const directBackendRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).port === "8081") {
+      directBackendRequests.push(request.url());
+    }
+  });
+
+  await login(page);
+  const sessionCookies = await page.context().cookies();
+  const authSessionCookies = sessionCookies.filter((cookie) =>
+    /^__session(?:__\d+)?$/.test(cookie.name),
+  );
+  expect(authSessionCookies.length).toBeGreaterThan(0);
+  expect(authSessionCookies.every((cookie) => cookie.httpOnly)).toBeTruthy();
+  const dashboardResponse = await page.goto("/dashboard");
+  const requestHeaders = await dashboardResponse?.request().allHeaders();
+  expect(requestHeaders).toBeDefined();
+  const cookieHeader = requestHeaders?.cookie ?? "";
+  const sessionCookiePairs = cookieHeader
+    .split(/;\s*/)
+    .filter((cookie) => /^__session(?:__\d+)?=/.test(cookie));
+  const sessionCookieHeaderBytes = Buffer.byteLength(
+    sessionCookiePairs.join("; "),
+  );
+  const totalRequestHeaderBytes = Object.entries(requestHeaders ?? {}).reduce(
+    (total, [name, value]) =>
+      total + Buffer.byteLength(`${name}: ${value}\r\n`),
+    0,
+  );
+  test.info().annotations.push({
+    type: "disposable-oidc-header-metrics",
+    description: `sessionCookieChunks=${sessionCookiePairs.length}; sessionCookieHeaderBytes=${sessionCookieHeaderBytes}; totalRequestHeaderBytes=${totalRequestHeaderBytes}`,
+  });
+  console.info(
+    `[session-metrics: disposable OIDC] chunks=${sessionCookiePairs.length}; cookieHeaderBytes=${sessionCookieHeaderBytes}; totalRequestHeaderBytes=${totalRequestHeaderBytes}`,
+  );
+  expect(sessionCookiePairs.length).toBeGreaterThan(0);
+  await expect(
+    page.getByRole("heading", { name: "Meus campeonatos" }),
+  ).toBeVisible();
+  const accessTokenEndpoint = await page.evaluate(async () => {
+    const response = await fetch("/auth/access-token");
+    return { status: response.status, body: await response.text() };
+  });
+  expect(accessTokenEndpoint.status).not.toBe(200);
+  expect(accessTokenEndpoint.body).not.toMatch(
+    /eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/,
+  );
+
+  await checkA11y(page, "empty authenticated dashboard");
+  await expect(page.getByText("Você ainda não tem campeonatos")).toBeVisible();
+
+  await page.goto("/championships/new");
+  await checkA11y(page, "championship creation form");
+  const nameInput = page.getByLabel("Nome do campeonato *");
+  const descriptionInput = page.getByLabel("Descrição (opcional)");
+  const startDateInput = page.getByLabel("Data inicial (opcional)");
+  const endDateInput = page.getByLabel("Data final (opcional)");
+  const locationInput = page.getByLabel("Local (opcional)");
+  const timeZoneInput = page.getByLabel("Fuso horário *");
+  const createButton = page.getByRole("button", { name: "Criar campeonato" });
+  await tabUntilFocused(page, nameInput);
+  await tabUntilFocused(page, descriptionInput);
+  await tabUntilFocused(page, startDateInput);
+  await tabUntilFocused(page, endDateInput);
+  await tabUntilFocused(page, locationInput);
+  await tabUntilFocused(page, timeZoneInput);
+  await tabUntilFocused(page, createButton);
+  const championshipName = `E2E Cup ${Date.now()}`;
+  await nameInput.fill(championshipName);
+  await startDateInput.fill("2026-06-01");
+  await createButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#championship-start-date-error")).toBeVisible();
+  await expect(page.locator("#championship-start-date-error")).toHaveText(
+    "Informe as duas datas ou deixe ambas em branco.",
+  );
+  await expect(page.locator("#championship-end-date-error")).toHaveText(
+    "Informe as duas datas ou deixe ambas em branco.",
+  );
+  await startDateInput.fill("");
+  await page.route("**/championships/new", async (route) => {
+    if (route.request().method() === "POST") {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    await route.continue();
+  });
+  await createButton.focus();
+  await page.keyboard.press("Enter");
+  const pendingCreateButton = page.locator("form button[type=submit]");
+  await expect(pendingCreateButton).toBeDisabled();
+  await expect(pendingCreateButton).toContainText("Salvando…");
+  await expect(
+    page.getByRole("heading", { name: championshipName }),
+  ).toBeVisible();
+  await expect(page.getByText("Rascunho", { exact: true })).toBeVisible();
+  await expect(page.getByText("Privado", { exact: true })).toBeVisible();
+
+  await page.getByRole("link", { name: "Ver detalhes do campeonato" }).click();
+  await expect(
+    page.getByRole("heading", { name: championshipName }),
+  ).toBeVisible();
+  await expect(page.getByText("Nenhuma descrição informada.")).toBeVisible();
+  await checkA11y(page, "championship details");
+
+  const detailUrl = page.url();
+  const contextB = await browser.newContext();
+  const organizerBPage = await contextB.newPage();
+  await login(organizerBPage, organizerB);
+  await expect(
+    organizerBPage.getByText("Você ainda não tem campeonatos"),
+  ).toBeVisible();
+  await organizerBPage.goto(detailUrl);
+  await expect(organizerBPage).toHaveURL(/\/championships\/[^/]+$/);
+  await expect(
+    organizerBPage.getByRole("heading", { name: "Esta página não existe" }),
+  ).toBeVisible();
+  await contextB.close();
+
+  await page.goto(`${detailUrl}/edit`);
+  await page.route("**/edit", async (route) => {
+    if (route.request().method() === "POST") {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    await route.continue();
+  });
+  for (const width of [360, 390, 720, 768, 1024, 1440]) {
+    await expectNoHorizontalOverflow(page, width);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await checkA11y(page, "championship edit form");
+  const originalValue = await page
+    .getByLabel("Nome do campeonato *")
+    .inputValue();
+  const concurrentPage = await page.context().newPage();
+  await concurrentPage.goto(`${detailUrl}/edit`);
+  await expect(concurrentPage.getByLabel("Nome do campeonato *")).toHaveValue(
+    originalValue,
+  );
+
+  await page
+    .getByLabel("Nome do campeonato *")
+    .fill(`${championshipName} Updated`);
+  const saveButton = page.locator("form button[type=submit]");
+  await saveButton.click();
+  await expect(saveButton).toBeDisabled();
+  await expect(saveButton).toContainText("Salvando…");
+  await expect(page.getByRole("heading", { name: /Updated$/ })).toBeVisible();
+
+  await concurrentPage
+    .getByLabel("Nome do campeonato *")
+    .fill("Stale overwrite");
+  const staleSaveButton = concurrentPage.getByRole("button", {
+    name: "Salvar alterações",
+  });
+  await staleSaveButton.focus();
+  await concurrentPage.keyboard.press("Enter");
+  await expect(
+    concurrentPage
+      .locator('[role="alert"][data-slot="alert"]')
+      .filter({ hasText: "Outra alteração foi salva" }),
+  ).toBeVisible();
+  await expect(concurrentPage.getByLabel("Nome do campeonato *")).toHaveValue(
+    "Stale overwrite",
+  );
+  await concurrentPage.goto(detailUrl);
+  await expect(
+    concurrentPage.getByRole("heading", {
+      name: `${championshipName} Updated`,
+    }),
+  ).toBeVisible();
+  await concurrentPage.close();
+
+  await page.goto("/dashboard");
+  await expect(
+    page.getByRole("link", {
+      name: `Ver detalhes: ${championshipName} Updated`,
+    }),
+  ).toBeVisible();
+  await expect(directBackendRequests).toEqual([]);
+
+  const secondSession = await browser.newContext();
+  const secondSessionPage = await secondSession.newPage();
+  await login(secondSessionPage);
+  await expect(
+    secondSessionPage.getByRole("link", {
+      name: `Ver detalhes: ${championshipName} Updated`,
+    }),
+  ).toBeVisible();
+  await secondSession.close();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    page.getByRole("navigation", { name: "Navegação móvel" }),
+  ).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.locator(":focus")).toBeVisible();
+
+  const mobileUserMenu = page.locator("header details summary");
+  await mobileUserMenu.focus();
+  await page.keyboard.press("Enter");
+  const logoutLink = page.getByRole("link", { name: "Sair da conta" });
+  await expect(logoutLink).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(logoutLink).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/($|login)/);
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/\/login$/);
+});
+
+test("organizer session expires and protected details stay inaccessible", async ({
+  page,
+}) => {
+  await login(page);
+  await page.waitForTimeout(62_000);
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/\/login$/);
+});
+
+test("collector outage does not block championship writes and telemetry recovers", async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  const name = `Collector Outage ${Date.now()}`;
+  controlDisposableService("stop", "otel-collector");
+  try {
+    await page.goto("/championships/new");
+    await page.getByLabel("Nome do campeonato *").fill(name);
+    await page.getByRole("button", { name: "Criar campeonato" }).click();
+    await expect(page.getByRole("heading", { name })).toBeVisible();
+
+    await page
+      .getByRole("link", { name: "Ver detalhes do campeonato" })
+      .click();
+    await page.getByRole("link", { name: "Editar informações" }).click();
+    await page.getByLabel("Nome do campeonato *").fill(`${name} Edited`);
+    await page.getByRole("button", { name: "Salvar alterações" }).click();
+    await expect(
+      page.getByRole("heading", { name: `${name} Edited` }),
+    ).toBeVisible();
+  } finally {
+    controlDisposableService("up", "-d", "--wait", "otel-collector");
+  }
+
+  const healthUrl = `http://127.0.0.1:${process.env.SQUADRA_E2E_OTEL_HEALTH_PORT ?? "13135"}/`;
+  await expect
+    .poll(async () => (await request.get(healthUrl)).status())
+    .toBe(200);
+  await page.goto("/dashboard");
+  await expect(
+    page.getByRole("link", { name: `Ver detalhes: ${name} Edited` }),
+  ).toBeVisible();
+  const collectorOutput = controlDisposableService(
+    "logs",
+    "--no-color",
+    "otel-collector",
+  );
+  expect(collectorOutput).toMatch(/"spans"\s*:\s*[1-9]\d*/i);
+});
+
+test("database outage is sanitized and the organizer can retry after recovery", async ({
+  page,
+  request,
+}) => {
+  await login(page);
+  await page.goto("/championships/new");
+  const name = `Database Recovery ${Date.now()}`;
+  await page.getByLabel("Nome do campeonato *").fill(name);
+  await page.getByRole("button", { name: "Criar campeonato" }).click();
+  const detailsLink = page.getByRole("link", {
+    name: "Ver detalhes do campeonato",
+  });
+  const detailPath = await detailsLink.getAttribute("href");
+  expect(detailPath).toMatch(/^\/championships\/[0-9a-f-]{36}$/i);
+  await detailsLink.click();
+  await expect(page).toHaveURL(/\/championships\/[0-9a-f-]{36}$/i);
+  await page.getByRole("link", { name: "Editar informações" }).click();
+  const updatedName = `${name} Recovered`;
+  await page.getByLabel("Nome do campeonato *").fill(updatedName);
+
+  controlDisposableService("stop", "postgres");
+  try {
+    await page.getByRole("button", { name: "Salvar alterações" }).click();
+    const databaseError = page.locator('[role="alert"][data-slot="alert"]');
+    await expect(databaseError).toContainText(
+      "Não foi possível salvar as alterações.",
+    );
+    await expect(databaseError).not.toContainText(
+      /database|postgres|password|exception/i,
+    );
+    await expect(page.getByLabel("Nome do campeonato *")).toHaveValue(
+      updatedName,
+    );
+  } finally {
+    controlDisposableService("up", "-d", "--wait", "postgres");
+  }
+
+  await expect
+    .poll(async () =>
+      (await request.get("http://127.0.0.1:8081/q/health/ready")).status(),
+    )
+    .toBe(200);
+  await page.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect(page.getByRole("heading", { name: updatedName })).toBeVisible();
+  await page.goto(detailPath as string);
+  await expect(page.getByRole("heading", { name: updatedName })).toBeVisible();
+});

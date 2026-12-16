@@ -35,11 +35,27 @@ set +a
 ./backend/mvnw -f backend/pom.xml quarkus:dev
 ```
 
+Set `OIDC_ISSUER` to the exact Auth0 issuer URL (including its trailing slash)
+and `OIDC_AUDIENCE` to the Auth0 API identifier before starting Quarkus. The
+API accepts only RS256 access tokens with the configured issuer and audience.
+Automated tests use a disposable WireMock OIDC provider and do not need these
+Auth0 values or a real tenant.
+
 ## Technical endpoints
 
 - `GET /api/v1/bootstrap`
+- `GET /api/v1/auth/check` (requires a valid bearer access token)
 - `GET /q/health/live`
 - `GET /q/health/ready`
+
+Championship editing uses `PATCH /api/v1/championships/{id}` with
+`Content-Type: application/merge-patch+json` and the strong quoted `ETag` from
+the latest details response in `If-Match`. The API returns `400` for malformed
+preconditions or patch data, `428` when `If-Match` is missing, `404` when the
+championship is outside the caller's membership scope, `403` for an existing
+membership without edit permission, `412` for a stale version, and `409` only
+for an independent business conflict. Authorization is checked before the
+version comparison. Errors use `application/problem+json`.
 
 The backend sends OTLP/gRPC telemetry to `OTEL_EXPORTER_OTLP_ENDPOINT`, which
 defaults to `http://localhost:4317` for local development. Export is
