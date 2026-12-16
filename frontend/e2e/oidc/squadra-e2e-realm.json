@@ -1,0 +1,90 @@
+{
+  "realm": "squadra-e2e",
+  "enabled": true,
+  "displayName": "Squadra E2E Disposable Identity Provider",
+  "registrationAllowed": true,
+  "resetPasswordAllowed": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "verifyEmail": false,
+  "rememberMe": false,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 180,
+  "ssoSessionMaxLifespan": 600,
+  "smtpServer": {
+    "host": "mailpit",
+    "port": "1025",
+    "from": "no-reply@squadra.test",
+    "fromDisplayName": "Squadra E2E",
+    "ssl": "false",
+    "starttls": "false",
+    "auth": "false"
+  },
+  "clients": [
+    {
+      "clientId": "squadra-e2e-web",
+      "name": "Squadra E2E Web Application",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "e2e-only-client-secret-never-use-in-production",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "fullScopeAllowed": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://127.0.0.1:3000/auth/callback"],
+      "webOrigins": ["http://127.0.0.1:3000"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://127.0.0.1:3000/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "squadra-e2e-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "https://api.squadra.test",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "organizer-a",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Organizer",
+      "lastName": "Alpha",
+      "email": "organizer-a@squadra.test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "SquadraE2e!2026Alpha",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "organizer-b",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Organizer",
+      "lastName": "Beta",
+      "email": "organizer-b@squadra.test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "SquadraE2e!2026Beta",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

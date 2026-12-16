@@ -35,9 +35,16 @@ set +a
 ./backend/mvnw -f backend/pom.xml quarkus:dev
 ```
 
+Set `OIDC_ISSUER` to the exact Auth0 issuer URL (including its trailing slash)
+and `OIDC_AUDIENCE` to the Auth0 API identifier before starting Quarkus. The
+API accepts only RS256 access tokens with the configured issuer and audience.
+Automated tests use a disposable WireMock OIDC provider and do not need these
+Auth0 values or a real tenant.
+
 ## Technical endpoints
 
 - `GET /api/v1/bootstrap`
+- `GET /api/v1/auth/check` (requires a valid bearer access token)
 - `GET /q/health/live`
 - `GET /q/health/ready`
 

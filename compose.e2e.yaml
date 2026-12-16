@@ -1,0 +1,47 @@
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_DB: squadra_e2e
+      POSTGRES_USER: squadra_e2e
+      POSTGRES_PASSWORD: e2e-only-database-password
+    ports:
+      - "127.0.0.1:${SQUADRA_E2E_DB_PORT:-55435}:5432"
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.3
+    command: ["start-dev", "--import-realm", "--http-port=8080", "--hostname=http://localhost:${SQUADRA_E2E_OIDC_PORT:-8180}", "--hostname-strict=false"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: e2e-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: e2e-only-admin-password
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "127.0.0.1:${SQUADRA_E2E_OIDC_PORT:-8180}:8080"
+      - "[::1]:${SQUADRA_E2E_OIDC_PORT:-8180}:8080"
+    volumes:
+      - ./frontend/e2e/oidc/squadra-e2e-realm.json:/opt/keycloak/data/import/squadra-e2e-realm.json:ro
+
+  mailpit:
+    image: ghcr.io/axllent/mailpit:v1.35.1
+    environment:
+      MP_MAX_MESSAGES: "200"
+    ports:
+      - "127.0.0.1:${SQUADRA_E2E_MAILPIT_PORT:-8025}:8025"
+
+  otel-collector:
+    image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./observability/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "127.0.0.1:${SQUADRA_E2E_OTEL_GRPC_PORT:-4321}:4317"
+      - "127.0.0.1:${SQUADRA_E2E_OTEL_HTTP_PORT:-4322}:4318"
+      - "127.0.0.1:${SQUADRA_E2E_OTEL_HEALTH_PORT:-13135}:13133"

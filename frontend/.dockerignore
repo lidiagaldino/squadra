@@ -3,3 +3,8 @@ node_modules/
 .git/
 .env
 .env.*
+e2e/
+playwright.config.ts
+playwright-report/
+test-results/
+coverage/

@@ -3,7 +3,9 @@ package br.com.squadra;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import br.com.squadra.infra.health.ReactivePostgresHealthCheck;
+import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.oidc.server.OidcWiremockTestResource;
 import io.quarkus.test.vertx.RunOnVertxContext;
 import io.quarkus.test.vertx.UniAsserter;
 import io.vertx.mutiny.pgclient.PgPool;
@@ -14,6 +16,7 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 
 @QuarkusTest
+@QuarkusTestResource(OidcWiremockTestResource.class)
 class ReactivePostgresTest {
 
   @Inject PgPool pool;
@@ -37,11 +40,21 @@ class ReactivePostgresTest {
   }
 
   @Test
-  void appliesOnlyTheTechnicalBootstrapMigration() {
+  void appliesIncrementalFoundationAndChampionshipMigrations() {
     var appliedMigrations = flyway.info().applied();
 
-    assertEquals(1, appliedMigrations.length);
+    assertEquals(6, appliedMigrations.length);
     assertEquals("001", appliedMigrations[0].getVersion().getVersion());
     assertEquals("bootstrap", appliedMigrations[0].getDescription());
+    assertEquals("002", appliedMigrations[1].getVersion().getVersion());
+    assertEquals("create users", appliedMigrations[1].getDescription());
+    assertEquals("003", appliedMigrations[2].getVersion().getVersion());
+    assertEquals("create championships", appliedMigrations[2].getDescription());
+    assertEquals("004", appliedMigrations[3].getVersion().getVersion());
+    assertEquals("create championship members", appliedMigrations[3].getDescription());
+    assertEquals("005", appliedMigrations[4].getVersion().getVersion());
+    assertEquals("add championship listing indexes", appliedMigrations[4].getDescription());
+    assertEquals("006", appliedMigrations[5].getVersion().getVersion());
+    assertEquals("add championship version", appliedMigrations[5].getDescription());
   }
 }

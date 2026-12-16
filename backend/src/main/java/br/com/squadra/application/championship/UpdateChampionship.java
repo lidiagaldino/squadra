@@ -1,0 +1,96 @@
+package br.com.squadra.application.championship;
+
+import br.com.squadra.application.user.CurrentIdentityProvider;
+import br.com.squadra.application.user.ReactiveUnitOfWork;
+import br.com.squadra.application.user.UserRepository;
+import br.com.squadra.domain.championship.Championship;
+import br.com.squadra.domain.championship.MembershipRole;
+import io.smallrye.mutiny.Uni;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.UUID;
+
+@ApplicationScoped
+public class UpdateChampionship {
+
+  private final CurrentIdentityProvider identities;
+  private final UserRepository users;
+  private final ChampionshipQueryRepository queries;
+  private final ChampionshipRepository championships;
+  private final ReactiveUnitOfWork unitOfWork;
+
+  @Inject
+  public UpdateChampionship(
+      CurrentIdentityProvider identities,
+      UserRepository users,
+      ChampionshipQueryRepository queries,
+      ChampionshipRepository championships,
+      ReactiveUnitOfWork unitOfWork) {
+    this.identities = identities;
+    this.users = users;
+    this.queries = queries;
+    this.championships = championships;
+    this.unitOfWork = unitOfWork;
+  }
+
+  public Uni<ChampionshipDetails> execute(
+      UUID championshipId, long expectedVersion, ChampionshipPatch patch) {
+    Objects.requireNonNull(championshipId, "championshipId is required");
+    Objects.requireNonNull(patch, "patch is required");
+    var identity = identities.currentIdentity();
+    return unitOfWork.withTransaction(() ->
+        users
+            .findByIssuerAndSubject(identity.issuer(), identity.subject())
+            .flatMap(optionalUser -> {
+              var user = optionalUser.orElseThrow(LocalIdentityNotProvisionedException::new);
+              return queries
+                  .findDetailsByMember(championshipId, user.id())
+                  .flatMap(optionalDetails -> {
+                    var details = optionalDetails.orElseThrow(ChampionshipNotFoundException::new);
+                    if (details.membershipRole() != MembershipRole.OWNER) {
+                      return Uni.createFrom()
+                          .failure(new InsufficientChampionshipPermissionException());
+                    }
+                    Championship current = details.championship();
+                    if (current.version() != expectedVersion) {
+                      return Uni.createFrom().failure(new ChampionshipVersionConflictException());
+                    }
+                    Championship updated = apply(current, patch);
+                    if (sameMetadata(current, updated)) {
+                      return Uni.createFrom().item(details);
+                    }
+                    return championships
+                        .update(updated, expectedVersion)
+                        .map(version ->
+                            new ChampionshipDetails(
+                                updated.withVersion(version), details.membershipRole()));
+                  });
+            }));
+  }
+
+  private Championship apply(Championship current, ChampionshipPatch patch) {
+    return current.withMetadata(
+        value(patch.name(), current.name()),
+        value(patch.description(), current.description()),
+        value(patch.startDate(), current.startDate()),
+        value(patch.endDate(), current.endDate()),
+        value(patch.location(), current.location()),
+        value(patch.timeZone(), current.timeZone()),
+        Instant.now());
+  }
+
+  private <T> T value(ChampionshipPatch.Field<T> field, T current) {
+    return field.supplied() ? field.value() : current;
+  }
+
+  private boolean sameMetadata(Championship current, Championship updated) {
+    return current.name().equals(updated.name())
+        && Objects.equals(current.description(), updated.description())
+        && Objects.equals(current.startDate(), updated.startDate())
+        && Objects.equals(current.endDate(), updated.endDate())
+        && Objects.equals(current.location(), updated.location())
+        && current.timeZone().equals(updated.timeZone());
+  }
+}

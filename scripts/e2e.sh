@@ -1,0 +1,50 @@
+#!/bin/sh
+set -eu
+
+repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+compose_project="squadra-e2e-$$"
+compose_file="$repository_root/compose.e2e.yaml"
+
+export SQUADRA_E2E_DB_PORT="${SQUADRA_E2E_DB_PORT:-55435}"
+export SQUADRA_E2E_OIDC_PORT="${SQUADRA_E2E_OIDC_PORT:-8180}"
+export SQUADRA_E2E_MAILPIT_PORT="${SQUADRA_E2E_MAILPIT_PORT:-8025}"
+export SQUADRA_E2E_OTEL_GRPC_PORT="${SQUADRA_E2E_OTEL_GRPC_PORT:-4321}"
+export SQUADRA_E2E_OTEL_HTTP_PORT="${SQUADRA_E2E_OTEL_HTTP_PORT:-4322}"
+export SQUADRA_E2E_OTEL_HEALTH_PORT="${SQUADRA_E2E_OTEL_HEALTH_PORT:-13135}"
+export SQUADRA_E2E_OIDC_ISSUER="http://localhost:$SQUADRA_E2E_OIDC_PORT/realms/squadra-e2e"
+oidc_discovery_url="http://127.0.0.1:$SQUADRA_E2E_OIDC_PORT/realms/squadra-e2e/.well-known/openid-configuration"
+export SQUADRA_E2E="true"
+export SQUADRA_E2E_SESSION_DURATION_SECONDS="${SQUADRA_E2E_SESSION_DURATION_SECONDS:-60}"
+
+if [ -n "${MAVEN_USER_HOME:-}" ]; then
+  export SQUADRA_MAVEN_REPO_LOCAL="${SQUADRA_MAVEN_REPO_LOCAL:-$MAVEN_USER_HOME/repository}"
+fi
+
+cleanup() {
+  if [ -n "${SQUADRA_E2E_TRACE_LOG:-}" ]; then
+    docker compose --project-name "$compose_project" -f "$compose_file" logs --no-color otel-collector > "$SQUADRA_E2E_TRACE_LOG" 2>&1 || true
+    printf 'Collector output captured at %s\n' "$SQUADRA_E2E_TRACE_LOG"
+  fi
+  if [ -n "${SQUADRA_E2E_IDP_LOG:-}" ]; then
+    docker compose --project-name "$compose_project" -f "$compose_file" logs --no-color keycloak > "$SQUADRA_E2E_IDP_LOG" 2>&1 || true
+    printf 'Disposable OIDC provider output captured at %s\n' "$SQUADRA_E2E_IDP_LOG"
+  fi
+  docker compose --project-name "$compose_project" -f "$compose_file" down --remove-orphans
+}
+trap cleanup EXIT HUP INT TERM
+
+docker compose --project-name "$compose_project" -f "$compose_file" up -d --wait postgres mailpit otel-collector
+docker compose --project-name "$compose_project" -f "$compose_file" up -d keycloak
+
+attempt=0
+until curl --max-time 3 --fail --silent "$oidc_discovery_url" >/dev/null; do
+  attempt=$((attempt + 1))
+  if [ "$attempt" -ge 90 ]; then
+    docker compose --project-name "$compose_project" -f "$compose_file" logs keycloak
+    exit 1
+  fi
+  sleep 2
+done
+
+cd "$repository_root/frontend"
+pnpm exec playwright test "$@"

@@ -3,13 +3,15 @@ package br.com.squadra;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItem;
-import static org.hamcrest.Matchers.not;
 
+import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.oidc.server.OidcWiremockTestResource;
 import io.restassured.http.ContentType;
 import org.junit.jupiter.api.Test;
 
 @QuarkusTest
+@QuarkusTestResource(OidcWiremockTestResource.class)
 class BootstrapResourceTest {
 
   @Test
@@ -33,7 +35,7 @@ class BootstrapResourceTest {
         .statusCode(200)
         .body("status", equalTo("UP"))
         .body("checks.name", hasItem("reactive-postgresql"))
-        .body("checks.name", not(hasItem("Database connections health check")));
+        .body("checks.name", hasItem("Database connections health check"));
   }
 
   @Test

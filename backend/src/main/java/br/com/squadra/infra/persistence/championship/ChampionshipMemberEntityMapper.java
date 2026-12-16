@@ -1,0 +1,17 @@
+package br.com.squadra.infra.persistence.championship;
+
+import br.com.squadra.domain.championship.ChampionshipMember;
+
+public final class ChampionshipMemberEntityMapper {
+
+  private ChampionshipMemberEntityMapper() {}
+
+  public static ChampionshipMemberEntity toEntity(ChampionshipMember member) {
+    ChampionshipMemberEntity entity = new ChampionshipMemberEntity();
+    entity.championshipId = member.championshipId();
+    entity.userId = member.userId();
+    entity.role = member.role().name();
+    entity.createdAt = member.createdAt();
+    return entity;
+  }
+}
