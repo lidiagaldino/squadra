@@ -274,8 +274,17 @@ test("authenticated championship lifecycle, authorization, isolation and conflic
     "Informe as duas datas ou deixe ambas em branco.",
   );
   await startDateInput.fill("");
+  await page.route("**/championships/new", async (route) => {
+    if (route.request().method() === "POST") {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    await route.continue();
+  });
   await createButton.focus();
   await page.keyboard.press("Enter");
+  const pendingCreateButton = page.locator("form button[type=submit]");
+  await expect(pendingCreateButton).toBeDisabled();
+  await expect(pendingCreateButton).toContainText("Salvando…");
   await expect(
     page.getByRole("heading", { name: championshipName }),
   ).toBeVisible();
@@ -304,6 +313,12 @@ test("authenticated championship lifecycle, authorization, isolation and conflic
   await contextB.close();
 
   await page.goto(`${detailUrl}/edit`);
+  await page.route("**/edit", async (route) => {
+    if (route.request().method() === "POST") {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    await route.continue();
+  });
   for (const width of [360, 390, 720, 768, 1024, 1440]) {
     await expectNoHorizontalOverflow(page, width);
   }
@@ -321,7 +336,10 @@ test("authenticated championship lifecycle, authorization, isolation and conflic
   await page
     .getByLabel("Nome do campeonato *")
     .fill(`${championshipName} Updated`);
-  await page.getByRole("button", { name: "Salvar alterações" }).click();
+  const saveButton = page.locator("form button[type=submit]");
+  await saveButton.click();
+  await expect(saveButton).toBeDisabled();
+  await expect(saveButton).toContainText("Salvando…");
   await expect(page.getByRole("heading", { name: /Updated$/ })).toBeVisible();
 
   await concurrentPage
