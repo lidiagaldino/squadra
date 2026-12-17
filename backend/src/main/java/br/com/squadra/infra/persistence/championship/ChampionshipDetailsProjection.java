@@ -2,10 +2,13 @@ package br.com.squadra.infra.persistence.championship;
 
 import br.com.squadra.application.championship.ChampionshipDetails;
 import br.com.squadra.domain.championship.Championship;
+import br.com.squadra.domain.championship.ChampionshipAccess;
 import br.com.squadra.domain.championship.ChampionshipStatus;
+import br.com.squadra.domain.championship.MembershipPermission;
 import br.com.squadra.domain.championship.MembershipRole;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Set;
 import java.util.UUID;
 
 public record ChampionshipDetailsProjection(
@@ -21,7 +24,8 @@ public record ChampionshipDetailsProjection(
     Instant createdAt,
     Instant updatedAt,
     long version,
-    String membershipRole) {
+    String membershipRole,
+    String permissionCode) {
 
   public ChampionshipDetails toDetails() {
     Championship championship =
@@ -38,6 +42,9 @@ public record ChampionshipDetailsProjection(
             createdAt,
             updatedAt,
             version);
-    return new ChampionshipDetails(championship, MembershipRole.valueOf(membershipRole));
+    Set<MembershipPermission> permissions =
+        permissionCode == null ? Set.of() : Set.of(MembershipPermission.valueOf(permissionCode));
+    return new ChampionshipDetails(
+        championship, new ChampionshipAccess(MembershipRole.valueOf(membershipRole), permissions));
   }
 }

@@ -4,7 +4,6 @@ import br.com.squadra.application.user.CurrentIdentityProvider;
 import br.com.squadra.application.user.ReactiveUnitOfWork;
 import br.com.squadra.application.user.UserRepository;
 import br.com.squadra.domain.championship.Championship;
-import br.com.squadra.domain.championship.MembershipRole;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -49,7 +48,7 @@ public class UpdateChampionship {
                   .findDetailsByMember(championshipId, user.id())
                   .flatMap(optionalDetails -> {
                     var details = optionalDetails.orElseThrow(ChampionshipNotFoundException::new);
-                    if (details.membershipRole() != MembershipRole.OWNER) {
+                    if (!details.access().canEditChampionship()) {
                       return Uni.createFrom()
                           .failure(new InsufficientChampionshipPermissionException());
                     }
@@ -65,7 +64,7 @@ public class UpdateChampionship {
                         .update(updated, expectedVersion)
                         .map(version ->
                             new ChampionshipDetails(
-                                updated.withVersion(version), details.membershipRole()));
+                                updated.withVersion(version), details.access()));
                   });
             }));
   }

@@ -3,6 +3,7 @@ package br.com.squadra;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import br.com.squadra.application.championship.ChampionshipCursor;
 import br.com.squadra.application.championship.ChampionshipDetails;
@@ -13,12 +14,15 @@ import br.com.squadra.application.championship.ChampionshipPatch.Field;
 import br.com.squadra.application.championship.ChampionshipQueryRepository;
 import br.com.squadra.application.championship.ChampionshipRepository;
 import br.com.squadra.application.championship.ChampionshipVersionConflictException;
+import br.com.squadra.application.championship.InsufficientChampionshipPermissionException;
 import br.com.squadra.application.championship.LocalIdentityNotProvisionedException;
 import br.com.squadra.application.championship.UpdateChampionship;
 import br.com.squadra.application.user.AuthenticatedIdentity;
 import br.com.squadra.application.user.ReactiveUnitOfWork;
 import br.com.squadra.application.user.UserRepository;
 import br.com.squadra.domain.championship.Championship;
+import br.com.squadra.domain.championship.ChampionshipAccess;
+import br.com.squadra.domain.championship.MembershipPermission;
 import br.com.squadra.domain.championship.MembershipRole;
 import br.com.squadra.domain.user.User;
 import io.smallrye.mutiny.Uni;
@@ -26,6 +30,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
@@ -151,6 +156,50 @@ class UpdateChampionshipTest {
     assertThrows(
         ChampionshipNotFoundException.class,
         () -> inaccessible.useCase().execute(ID, 3, patchAllOmitted()).await().indefinitely());
+  }
+
+  @Test
+  void rejectsCollaboratorWithoutEditGrantBeforeEvaluatingStaleVersion() {
+    var collaborator =
+        new ChampionshipDetails(
+            CURRENT, new ChampionshipAccess(MembershipRole.COLLABORATOR, Set.of()));
+    Fixture fixture = new Fixture(Optional.of(USER), Optional.of(collaborator));
+
+    assertThrows(
+        InsufficientChampionshipPermissionException.class,
+        () -> fixture.useCase().execute(ID, -1, patchAllOmitted()).await().indefinitely());
+    assertEquals(0, fixture.repository.updates.get());
+  }
+
+  @Test
+  void allowsCollaboratorWithEditGrantAndPreservesEffectiveAccess() {
+    var collaborator =
+        new ChampionshipDetails(
+            CURRENT,
+            new ChampionshipAccess(
+                MembershipRole.COLLABORATOR, Set.of(MembershipPermission.EDIT_CHAMPIONSHIP)));
+    Fixture fixture = new Fixture(Optional.of(USER), Optional.of(collaborator));
+
+    var result =
+        fixture
+            .useCase()
+            .execute(
+                ID,
+                3,
+                patch(
+                    Field.supplied("Collaborator edit"),
+                    Field.omitted(),
+                    Field.omitted(),
+                    Field.omitted(),
+                    Field.omitted(),
+                    Field.omitted()))
+            .await()
+            .indefinitely();
+
+    assertEquals("Collaborator edit", result.championship().name());
+    assertEquals(MembershipRole.COLLABORATOR, result.membershipRole());
+    assertTrue(result.access().canEditChampionship());
+    assertEquals(1, fixture.repository.updates.get());
   }
 
   @Test

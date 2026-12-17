@@ -61,7 +61,7 @@ public class ChampionshipUpdateResource {
       operationId = "updateChampionship",
       summary = "Update championship metadata",
       description =
-          "Requires a strong numeric ETag in If-Match. The owner membership is checked before the current version is compared.")
+          "Requires a strong numeric ETag in If-Match. Championship edit access is checked before the current version is compared.")
   @Parameter(
       name = "If-Match",
       in = ParameterIn.HEADER,

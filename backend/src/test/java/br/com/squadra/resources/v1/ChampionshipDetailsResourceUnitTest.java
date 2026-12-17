@@ -15,6 +15,7 @@ import io.quarkus.security.identity.SecurityIdentity;
 import io.smallrye.mutiny.Uni;
 import jakarta.ws.rs.core.Response;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -82,6 +83,7 @@ class ChampionshipDetailsResourceUnitTest {
         assertInstanceOf(ChampionshipDetailsResponse.class, response.getEntity());
     assertEquals(championship.id(), body.id());
     assertEquals(MembershipRole.OWNER.name(), body.membershipRole());
+    assertEquals(List.of("READ_CHAMPIONSHIP", "EDIT_CHAMPIONSHIP"), body.effectivePermissions());
     assertEquals(0, body.version());
   }
 
