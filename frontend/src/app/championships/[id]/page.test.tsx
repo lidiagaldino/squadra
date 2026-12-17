@@ -29,7 +29,11 @@ describe("championship details route", () => {
   beforeEach(() => {
     getAdminAccessMock.mockResolvedValue({
       kind: "authenticated",
-      profile: { displayName: "Organizadora", email: null },
+      profile: {
+        localUserId: "7e757c2e-fd08-42a5-810c-6d35c6e1a7cf",
+        displayName: "Organizadora",
+        email: null,
+      },
     });
     fetchDetailsMock.mockReset();
   });
@@ -46,6 +50,7 @@ describe("championship details route", () => {
       status: "DRAFT",
       isPublished: false,
       membershipRole: "OWNER",
+      effectivePermissions: ["READ_CHAMPIONSHIP", "EDIT_CHAMPIONSHIP"],
       createdAt: "2026-01-10T12:00:00Z",
       updatedAt: "2026-01-12T14:30:00Z",
       version: 3,
@@ -66,6 +71,7 @@ describe("championship details route", () => {
     expect(html).toContain("18/04/2026 – 23/05/2026");
     expect(html).toContain("Rascunho privado");
     expect(html).toContain("Editar informações");
+    expect(html).toContain("Gerenciar organizadoras");
   });
 
   it("renders approved fallbacks when optional details are absent", async () => {
@@ -80,6 +86,7 @@ describe("championship details route", () => {
       status: "DRAFT",
       isPublished: false,
       membershipRole: "OWNER",
+      effectivePermissions: ["READ_CHAMPIONSHIP", "EDIT_CHAMPIONSHIP"],
       createdAt: "2026-01-10T12:00:00Z",
       updatedAt: "2026-01-10T12:00:00Z",
       version: 0,
@@ -94,6 +101,36 @@ describe("championship details route", () => {
     expect(html).toContain("Nenhuma descrição informada.");
     expect(html).toContain("Data a definir");
     expect(html).toContain("Local a definir");
+  });
+
+  it("renders collaborators according to effective read-only permissions", async () => {
+    fetchDetailsMock.mockResolvedValue({
+      id: "33333333-3333-4333-8333-333333333333",
+      name: "Liga de Colaboradoras",
+      description: null,
+      startDate: null,
+      endDate: null,
+      location: null,
+      timeZone: "America/Sao_Paulo",
+      status: "DRAFT",
+      isPublished: false,
+      membershipRole: "COLLABORATOR",
+      effectivePermissions: ["READ_CHAMPIONSHIP"],
+      createdAt: "2026-01-10T12:00:00Z",
+      updatedAt: "2026-01-10T12:00:00Z",
+      version: 3,
+    });
+
+    const html = renderToStaticMarkup(
+      await ChampionshipDetailsPage({
+        params: Promise.resolve({ id: "33333333-3333-4333-8333-333333333333" }),
+      }),
+    );
+
+    expect(html).toContain("Colaboradora");
+    expect(html).toContain("Somente visualização");
+    expect(html).not.toContain("Editar informações");
+    expect(html).not.toContain("Gerenciar organizadoras");
   });
 
   it("redirects an unauthenticated visitor before requesting private details", async () => {

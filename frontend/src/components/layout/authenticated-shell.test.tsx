@@ -8,7 +8,11 @@ describe("I01.3 authenticated layout and entry screens", () => {
   it("renders current profile details, functional logout, and no future navigation links", () => {
     const html = renderToStaticMarkup(
       <AuthenticatedShell
-        profile={{ displayName: "Ana Organizadora", email: "ana@example.com" }}
+        profile={{
+          localUserId: "7e757c2e-fd08-42a5-810c-6d35c6e1a7cf",
+          displayName: "Ana Organizadora",
+          email: "ana@example.com",
+        }}
       >
         <ChampionshipEmptyState />
       </AuthenticatedShell>,
@@ -30,7 +34,11 @@ describe("I01.3 authenticated layout and entry screens", () => {
   it("enables championship creation without inventing an empty authoritative list", () => {
     const html = renderToStaticMarkup(
       <AuthenticatedShell
-        profile={{ displayName: "Organizadora", email: null }}
+        profile={{
+          localUserId: "7e757c2e-fd08-42a5-810c-6d35c6e1a7cf",
+          displayName: "Organizadora",
+          email: null,
+        }}
       >
         <ChampionshipEmptyState />
       </AuthenticatedShell>,
@@ -45,7 +53,11 @@ describe("I01.3 authenticated layout and entry screens", () => {
   it("exposes keyboard landmarks, skip navigation, and a native account menu", () => {
     const html = renderToStaticMarkup(
       <AuthenticatedShell
-        profile={{ displayName: "Organizadora", email: null }}
+        profile={{
+          localUserId: "7e757c2e-fd08-42a5-810c-6d35c6e1a7cf",
+          displayName: "Organizadora",
+          email: null,
+        }}
       >
         <ChampionshipEmptyState />
       </AuthenticatedShell>,
@@ -53,6 +65,9 @@ describe("I01.3 authenticated layout and entry screens", () => {
 
     expect(html).toContain('href="#main-content"');
     expect(html).toContain("Pular para o conteúdo");
+    expect(html).toContain("Identificador Squadra");
+    expect(html).toContain("7e757c2e-fd08-42a5-810c-6d35c6e1a7cf");
+    expect(html).toContain("Copiar identificador");
     expect(html).toContain('aria-label="Navegação móvel"');
     expect(html).toContain('aria-label="Menu principal"');
     expect(html).toContain("<details");

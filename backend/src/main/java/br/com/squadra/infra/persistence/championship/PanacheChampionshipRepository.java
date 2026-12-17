@@ -97,9 +97,12 @@ public class PanacheChampionshipRepository
                     "select new br.com.squadra.infra.persistence.championship."
                         + "ChampionshipDetailsProjection(c.id, c.name, c.description, c.startDate, "
                         + "c.endDate, c.location, c.timeZone, c.status, c.published, c.createdAt, "
-                        + "c.updatedAt, c.version, m.role) from ChampionshipEntity c, "
-                        + "ChampionshipMemberEntity m where m.championshipId = c.id "
-                        + "and c.id = :championshipId and m.userId = :userId",
+                        + "c.updatedAt, c.version, m.role, p.permissionCode) "
+                        + "from ChampionshipEntity c join ChampionshipMemberEntity m "
+                        + "on m.championshipId = c.id "
+                        + "left join ChampionshipMemberPermissionEntity p "
+                        + "on p.championshipId = m.championshipId and p.userId = m.userId "
+                        + "where c.id = :championshipId and m.userId = :userId",
                     ChampionshipDetailsProjection.class)
                 .setParameter("championshipId", championshipId)
                 .setParameter("userId", userId)

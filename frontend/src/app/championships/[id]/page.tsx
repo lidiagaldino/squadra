@@ -99,6 +99,10 @@ export default async function ChampionshipDetailsPage({ params }: PageProps) {
     );
   }
 
+  const canEdit = details.effectivePermissions.includes("EDIT_CHAMPIONSHIP");
+  const membershipLabel =
+    details.membershipRole === "OWNER" ? "Organizadora" : "Colaboradora";
+
   return (
     <AuthenticatedShell pageTitle="Detalhes" profile={access.profile}>
       <div className="flex flex-col gap-6 md:gap-8">
@@ -120,21 +124,31 @@ export default async function ChampionshipDetailsPage({ params }: PageProps) {
               {details.isPublished ? "Público" : "Privado"}
             </Badge>
             <Badge className="h-6 bg-lime-accent-container px-2.5 text-on-lime-accent-container">
-              {details.membershipRole === "OWNER"
-                ? "Organizadora"
-                : details.membershipRole}
+              {membershipLabel}
             </Badge>
           </div>
           <h1 className="break-words font-heading text-[26px] leading-8 font-bold tracking-[-0.25px] text-on-surface sm:text-3xl md:text-4xl md:leading-[42px]">
             {details.name}
           </h1>
-          <Link
-            className={`${buttonVariants()} w-full sm:w-fit`}
-            href={`/championships/${encodeURIComponent(details.id)}/edit`}
-          >
-            <Pencil aria-hidden="true" className="size-4" />
-            Editar informações
-          </Link>
+          {canEdit ? (
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <Link
+                className={`${buttonVariants()} w-full sm:w-fit`}
+                href={`/championships/${encodeURIComponent(details.id)}/edit`}
+              >
+                <Pencil aria-hidden="true" className="size-4" />
+                Editar informações
+              </Link>
+              {details.membershipRole === "OWNER" ? (
+                <Link
+                  className={`${buttonVariants({ variant: "outline" })} w-full sm:w-fit`}
+                  href={`/championships/${encodeURIComponent(details.id)}/collaborators`}
+                >
+                  Gerenciar organizadoras
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
         </section>
 
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)] lg:gap-6">
@@ -182,18 +196,33 @@ export default async function ChampionshipDetailsPage({ params }: PageProps) {
           </Card>
 
           <aside className="flex flex-col gap-4">
-            <Alert
-              className="border-outline-variant bg-surface-container-low text-on-surface"
-              role="status"
-            >
-              <Info aria-hidden="true" className="text-primary" />
-              <AlertTitle>Rascunho privado</AlertTitle>
-              <AlertDescription>
-                Este campeonato está salvo como rascunho privado. Você pode
-                atualizar nome, descrição, datas, local ou fuso horário em
-                Editar informações.
-              </AlertDescription>
-            </Alert>
+            {canEdit ? (
+              <Alert
+                className="border-outline-variant bg-surface-container-low text-on-surface"
+                role="status"
+              >
+                <Info aria-hidden="true" className="text-primary" />
+                <AlertTitle>Rascunho privado</AlertTitle>
+                <AlertDescription>
+                  Este campeonato está salvo como rascunho privado. Você pode
+                  atualizar nome, descrição, datas, local ou fuso horário em
+                  Editar informações.
+                </AlertDescription>
+              </Alert>
+            ) : (
+              <Alert
+                className="border-outline-variant bg-surface-container-low text-on-surface"
+                role="status"
+              >
+                <Info aria-hidden="true" className="text-primary" />
+                <AlertTitle>Somente visualização</AlertTitle>
+                <AlertDescription>
+                  Você participa deste campeonato como colaboradora com acesso
+                  de leitura. Apenas a proprietária pode editar dados ou
+                  gerenciar organizadoras.
+                </AlertDescription>
+              </Alert>
+            )}
           </aside>
         </div>
       </div>

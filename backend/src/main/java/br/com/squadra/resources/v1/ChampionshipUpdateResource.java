@@ -61,7 +61,7 @@ public class ChampionshipUpdateResource {
       operationId = "updateChampionship",
       summary = "Update championship metadata",
       description =
-          "Requires a strong numeric ETag in If-Match. The owner membership is checked before the current version is compared.")
+          "Requires a strong numeric ETag in If-Match. Championship edit access is checked before evaluating the precondition; inaccessible resources remain concealed.")
   @Parameter(
       name = "If-Match",
       in = ParameterIn.HEADER,
@@ -139,19 +139,18 @@ public class ChampionshipUpdateResource {
       return Uni.createFrom().item(notFound());
     }
     if (ifMatch == null) {
-      return Uni.createFrom()
-          .item(
-              problem(
-                  428,
-                  "Pré-condição obrigatória",
-                  "Informe o cabeçalho If-Match retornado pela consulta do campeonato."));
+      return preconditionFailure(
+          championshipId,
+          428,
+          "Pré-condição obrigatória",
+          "Informe o cabeçalho If-Match retornado pela consulta do campeonato.");
     }
     final long expectedVersion;
     try {
       expectedVersion = parseVersion(ifMatch);
     } catch (IllegalArgumentException exception) {
-      return Uni.createFrom()
-          .item(problem(400, "Pré-condição inválida", "Informe um cabeçalho If-Match válido."));
+      return preconditionFailure(
+          championshipId, 400, "Pré-condição inválida", "Informe um cabeçalho If-Match válido.");
     }
 
     final ChampionshipPatch patch;
@@ -169,6 +168,15 @@ public class ChampionshipUpdateResource {
     return updateChampionship
         .execute(championshipId, expectedVersion, patch)
         .map(this::updatedResponse)
+        .onFailure()
+        .recoverWithItem(this::mapFailure);
+  }
+
+  private Uni<Response> preconditionFailure(
+      UUID championshipId, int status, String title, String detail) {
+    return updateChampionship
+        .requireEditAccess(championshipId)
+        .replaceWith(problem(status, title, detail))
         .onFailure()
         .recoverWithItem(this::mapFailure);
   }

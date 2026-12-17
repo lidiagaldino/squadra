@@ -37,9 +37,7 @@ export function ChampionshipCard({ item }: { item: ChampionshipListItem }) {
             {item.isPublished ? "Público" : "Privado"}
           </Badge>
           <Badge className="h-6 bg-lime-accent-container px-2.5 text-on-lime-accent-container">
-            {item.membershipRole === "OWNER"
-              ? "Organizadora"
-              : item.membershipRole}
+            {item.membershipRole === "OWNER" ? "Organizadora" : "Colaboradora"}
           </Badge>
         </div>
 

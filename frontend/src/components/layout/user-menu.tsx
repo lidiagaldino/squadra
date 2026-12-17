@@ -1,6 +1,8 @@
 import { ChevronDown, LogOut } from "lucide-react";
+import { CopySquadraIdentifier } from "./copy-squadra-identifier";
 
 export type OrganizerProfile = {
+  localUserId: string;
   displayName: string;
   email: string | null;
 };
@@ -71,6 +73,21 @@ export function UserMenu({ profile, compact = false }: UserMenuProps) {
           ) : (
             <p className="text-xs text-on-surface-variant">Conta Squadra</p>
           )}
+        </div>
+        <div className="space-y-2 border-b border-border px-3 py-3">
+          <p className="text-xs font-semibold text-on-surface">
+            Identificador Squadra
+          </p>
+          <p className="text-xs leading-5 text-on-surface-variant">
+            Compartilhe este código para receber convites como colaboradora.
+          </p>
+          <fieldset className="min-w-0">
+            <legend className="sr-only">Identificador Squadra</legend>
+            <code className="block break-all rounded-sm bg-surface-container-low px-2 py-2 font-mono text-xs leading-5 text-on-surface">
+              {profile.localUserId}
+            </code>
+          </fieldset>
+          <CopySquadraIdentifier identifier={profile.localUserId} />
         </div>
         <a
           className="mt-1 flex min-h-11 items-center gap-2 rounded-sm px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"

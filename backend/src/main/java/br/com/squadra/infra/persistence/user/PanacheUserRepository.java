@@ -7,6 +7,7 @@ import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.util.Optional;
+import java.util.UUID;
 
 @ApplicationScoped
 public class PanacheUserRepository implements UserRepository {
@@ -24,6 +25,11 @@ public class PanacheUserRepository implements UserRepository {
         .find("issuer = ?1 and subject = ?2", issuer, subject)
         .firstResult()
         .map(UserEntityMapper::toOptionalDomain);
+  }
+
+  @Override
+  public Uni<Optional<User>> findById(UUID id) {
+    return entities.findById(id).map(UserEntityMapper::toOptionalDomain);
   }
 
   @Override

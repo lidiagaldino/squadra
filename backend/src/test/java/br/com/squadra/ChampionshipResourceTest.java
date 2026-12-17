@@ -59,7 +59,6 @@ class ChampionshipResourceTest {
 
   @BeforeEach
   void clearChampionships() {
-    execute("DELETE FROM championship_members");
     execute("DELETE FROM championships");
   }
 
@@ -276,6 +275,28 @@ class ChampionshipResourceTest {
   }
 
   @Test
+  void listsChampionshipsForCollaboratorsWithinTheirMembershipScope() {
+    String ownerToken = token("collaborator-list-owner", null);
+    String collaboratorToken = token("collaborator-list-user", null);
+    String unrelatedToken = token("collaborator-list-unrelated", null);
+    provision(ownerToken);
+    provision(collaboratorToken);
+    provision(unrelatedToken);
+    UUID championshipId =
+        UUID.fromString(
+            create(ownerToken, json("Shared read-only championship")).jsonPath().getString("id"));
+    addCollaborator(championshipId, userId("collaborator-list-user"), false);
+
+    list(collaboratorToken, "")
+        .then()
+        .statusCode(200)
+        .body("items.size()", org.hamcrest.Matchers.equalTo(1))
+        .body("items[0].id", org.hamcrest.Matchers.equalTo(championshipId.toString()))
+        .body("items[0].membershipRole", org.hamcrest.Matchers.equalTo("COLLABORATOR"));
+    list(unrelatedToken, "").then().statusCode(200).body("items", org.hamcrest.Matchers.empty());
+  }
+
+  @Test
   void returnsAnEmptyListAndRejectsUnauthenticatedOrMalformedPagination() {
     given().when().get("/api/v1/championships").then().statusCode(401);
 
@@ -355,6 +376,9 @@ class ChampionshipResourceTest {
         .body("status", org.hamcrest.Matchers.equalTo("DRAFT"))
         .body("isPublished", org.hamcrest.Matchers.equalTo(false))
         .body("membershipRole", org.hamcrest.Matchers.equalTo("OWNER"))
+        .body(
+            "effectivePermissions",
+            org.hamcrest.Matchers.equalTo(List.of("READ_CHAMPIONSHIP", "EDIT_CHAMPIONSHIP")))
         .body("version", org.hamcrest.Matchers.equalTo(0));
     assertEquals(
         1, count("SELECT count(*) FROM championships WHERE id = $1", Tuple.of(championshipId)));
@@ -382,6 +406,93 @@ class ChampionshipResourceTest {
         .body("endDate", org.hamcrest.Matchers.nullValue())
         .body("location", org.hamcrest.Matchers.nullValue())
         .body("membershipRole", org.hamcrest.Matchers.equalTo("OWNER"));
+  }
+
+  @Test
+  void collaboratorAccessIsReadOnlyByDefaultAndRevocationAffectsTheNextRequest() {
+    String ownerToken = token("access-owner", null);
+    String collaboratorToken = token("access-collaborator", null);
+    provision(ownerToken);
+    provision(collaboratorToken);
+    UUID championshipId =
+        UUID.fromString(
+            create(ownerToken, json("Access-controlled championship")).jsonPath().getString("id"));
+    UUID collaboratorId = userId("access-collaborator");
+    addCollaborator(championshipId, collaboratorId, false);
+
+    getDetails(collaboratorToken, championshipId.toString())
+        .then()
+        .statusCode(200)
+        .body("membershipRole", org.hamcrest.Matchers.equalTo("COLLABORATOR"))
+        .body("effectivePermissions", org.hamcrest.Matchers.equalTo(List.of("READ_CHAMPIONSHIP")));
+    assertProblem(
+        patch(
+            collaboratorToken,
+            championshipId.toString(),
+            "\"999\"",
+            "{\"name\":\"Unauthorized stale update\"}"),
+        403);
+
+    addChampionshipEditPermission(championshipId, collaboratorId);
+    getDetails(collaboratorToken, championshipId.toString())
+        .then()
+        .statusCode(200)
+        .body(
+            "effectivePermissions",
+            org.hamcrest.Matchers.equalTo(List.of("READ_CHAMPIONSHIP", "EDIT_CHAMPIONSHIP")));
+    patch(collaboratorToken, championshipId.toString(), "\"0\"", "{\"name\":\"Collaborator edit\"}")
+        .then()
+        .statusCode(200)
+        .body("name", org.hamcrest.Matchers.equalTo("Collaborator edit"))
+        .body("membershipRole", org.hamcrest.Matchers.equalTo("COLLABORATOR"))
+        .body(
+            "effectivePermissions",
+            org.hamcrest.Matchers.equalTo(List.of("READ_CHAMPIONSHIP", "EDIT_CHAMPIONSHIP")))
+        .body("version", org.hamcrest.Matchers.equalTo(1));
+
+    removeChampionshipEditPermission(championshipId, collaboratorId);
+    assertProblem(
+        patch(collaboratorToken, championshipId.toString(), "\"0\"", "{\"name\":\"Revoked edit\"}"),
+        403);
+    getDetails(collaboratorToken, championshipId.toString())
+        .then()
+        .statusCode(200)
+        .body("effectivePermissions", org.hamcrest.Matchers.equalTo(List.of("READ_CHAMPIONSHIP")));
+  }
+
+  @Test
+  void checksChampionshipAccessBeforeReturningIfMatchSyntaxErrors() {
+    String ownerToken = token("if-match-owner", null);
+    String collaboratorToken = token("if-match-collaborator", null);
+    String outsiderToken = token("if-match-outsider", null);
+    provision(ownerToken);
+    provision(collaboratorToken);
+    provision(outsiderToken);
+    UUID championshipId =
+        UUID.fromString(
+            create(ownerToken, json("If-Match authorization order")).jsonPath().getString("id"));
+    addCollaborator(championshipId, userId("if-match-collaborator"), false);
+
+    assertProblem(
+        patch(outsiderToken, championshipId.toString(), null, "{\"name\":\"No access\"}"), 404);
+    assertProblem(
+        patch(outsiderToken, championshipId.toString(), "\"999\"", "{\"name\":\"No access\"}"),
+        404);
+    assertProblem(
+        patch(outsiderToken, championshipId.toString(), "malformed", "{\"name\":\"No access\"}"),
+        404);
+    assertProblem(
+        patch(collaboratorToken, championshipId.toString(), null, "{\"name\":\"Read only\"}"), 403);
+    assertProblem(
+        patch(
+            collaboratorToken, championshipId.toString(), "malformed", "{\"name\":\"Read only\"}"),
+        403);
+
+    assertProblem(
+        patch(ownerToken, championshipId.toString(), null, "{\"name\":\"Missing tag\"}"), 428);
+    assertProblem(
+        patch(ownerToken, championshipId.toString(), "malformed", "{\"name\":\"Malformed tag\"}"),
+        400);
   }
 
   @Test
@@ -601,6 +712,33 @@ class ChampionshipResourceTest {
                 + "SELECT id,$1,'OWNER',TIMESTAMPTZ '2026-01-01T00:00:00Z' "
                 + "FROM championships WHERE name LIKE 'listing-seed-%'")
         .execute(Tuple.of(ownerId))
+        .await()
+        .atMost(Duration.ofSeconds(5));
+  }
+
+  private void addCollaborator(UUID championshipId, UUID collaboratorId, boolean canEdit) {
+    pool.preparedQuery(
+            "INSERT INTO championship_members (championship_id,user_id,role,created_at) "
+                + "VALUES ($1,$2,'COLLABORATOR',now())")
+        .execute(Tuple.of(championshipId, collaboratorId))
+        .await()
+        .atMost(Duration.ofSeconds(5));
+    if (canEdit) addChampionshipEditPermission(championshipId, collaboratorId);
+  }
+
+  private void addChampionshipEditPermission(UUID championshipId, UUID collaboratorId) {
+    pool.preparedQuery(
+            "INSERT INTO championship_member_permissions (championship_id,user_id,permission_code) "
+                + "VALUES ($1,$2,'EDIT_CHAMPIONSHIP')")
+        .execute(Tuple.of(championshipId, collaboratorId))
+        .await()
+        .atMost(Duration.ofSeconds(5));
+  }
+
+  private void removeChampionshipEditPermission(UUID championshipId, UUID collaboratorId) {
+    pool.preparedQuery(
+            "DELETE FROM championship_member_permissions WHERE championship_id = $1 AND user_id = $2")
+        .execute(Tuple.of(championshipId, collaboratorId))
         .await()
         .atMost(Duration.ofSeconds(5));
   }

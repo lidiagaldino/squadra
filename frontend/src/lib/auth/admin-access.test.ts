@@ -91,6 +91,7 @@ describe("getAdminAccess", () => {
     await expect(getAdminAccess()).resolves.toEqual({
       kind: "authenticated",
       profile: {
+        localUserId: "7e757c2e-fd08-42a5-810c-6d35c6e1a7cf",
         displayName: "Ana Organizadora",
         email: "organizer@example.com",
       },
@@ -182,7 +183,11 @@ describe("getAdminAccess", () => {
 
     await expect(getAdminAccess()).resolves.toEqual({
       kind: "authenticated",
-      profile: { displayName: "Organizadora", email: null },
+      profile: {
+        localUserId: "7e757c2e-fd08-42a5-810c-6d35c6e1a7cf",
+        displayName: "Organizadora",
+        email: null,
+      },
     });
   });
 
@@ -204,7 +209,11 @@ describe("getAdminAccess", () => {
 
     await expect(getAdminAccess()).resolves.toEqual({
       kind: "authenticated",
-      profile: { displayName: "Marina Silva", email: "m@example.com" },
+      profile: {
+        localUserId: "7e757c2e-fd08-42a5-810c-6d35c6e1a7cf",
+        displayName: "Marina Silva",
+        email: "m@example.com",
+      },
     });
   });
 

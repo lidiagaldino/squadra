@@ -9,6 +9,8 @@ import {
   ChampionshipApiError,
   fetchChampionshipPage,
 } from "@/lib/api/championships";
+import type { InvitationListResult } from "@/lib/api/invitation-types";
+import { fetchReceivedInvitationPage } from "@/lib/api/invitations";
 import { getAdminAccess } from "@/lib/auth/admin-access";
 
 export default async function DashboardPage() {
@@ -55,12 +57,15 @@ export default async function DashboardPage() {
   }
 
   let initialResult: ChampionshipListResult;
-  try {
-    initialResult = {
-      kind: "loaded",
-      page: await fetchChampionshipPage(),
-    };
-  } catch (error) {
+  let invitationsResult: InvitationListResult;
+  const [championships, invitations] = await Promise.allSettled([
+    fetchChampionshipPage(),
+    fetchReceivedInvitationPage(),
+  ]);
+  if (championships.status === "fulfilled") {
+    initialResult = { kind: "loaded", page: championships.value };
+  } else {
+    const error = championships.reason;
     if (
       error instanceof ChampionshipApiError &&
       error.kind === "unauthenticated"
@@ -75,9 +80,23 @@ export default async function DashboardPage() {
     };
   }
 
+  if (invitations.status === "fulfilled") {
+    invitationsResult = { kind: "loaded", page: invitations.value };
+  } else if (
+    invitations.reason instanceof ChampionshipApiError &&
+    invitations.reason.kind === "unauthenticated"
+  ) {
+    redirect("/login");
+  } else {
+    invitationsResult = { kind: "unavailable" };
+  }
+
   return (
     <AuthenticatedShell profile={result.profile}>
-      <ChampionshipList initialResult={initialResult} />
+      <ChampionshipList
+        initialResult={initialResult}
+        invitationsResult={invitationsResult}
+      />
     </AuthenticatedShell>
   );
 }

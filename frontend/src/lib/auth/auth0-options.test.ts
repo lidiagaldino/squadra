@@ -18,7 +18,21 @@ describe("Auth0 server configuration", () => {
       sameSite: "lax",
       path: "/",
     });
+    expect(options.transactionCookie).toEqual({
+      secure: true,
+      sameSite: "lax",
+      path: "/",
+    });
     expect(options.signInReturnToPath).toBe("/dashboard");
+  });
+
+  it("keeps production cookies secure with the local HTTP origin", () => {
+    vi.stubEnv("APP_BASE_URL", "http://localhost:3000");
+
+    const options = createAuth0Options(undefined, true);
+
+    expect(options.session.cookie.secure).toBe(true);
+    expect(options.transactionCookie.secure).toBe(true);
   });
 
   it("uses the configured API audience and requests no profile claims", () => {

@@ -4,6 +4,7 @@ import br.com.squadra.application.championship.ChampionshipDetails;
 import br.com.squadra.domain.championship.Championship;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 public record ChampionshipDetailsResponse(
@@ -17,6 +18,7 @@ public record ChampionshipDetailsResponse(
     String status,
     boolean isPublished,
     String membershipRole,
+    List<String> effectivePermissions,
     Instant createdAt,
     Instant updatedAt,
     long version) {
@@ -34,6 +36,7 @@ public record ChampionshipDetailsResponse(
         championship.status().name(),
         championship.published(),
         details.membershipRole().name(),
+        details.access().effectivePermissions().stream().map(Enum::name).toList(),
         championship.createdAt(),
         championship.updatedAt(),
         championship.version());

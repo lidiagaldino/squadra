@@ -116,6 +116,11 @@ class ListChampionshipsTest {
           }
 
           @Override
+          public Uni<Optional<User>> findById(UUID id) {
+            return Uni.createFrom().item(user.filter(value -> value.id().equals(id)));
+          }
+
+          @Override
           public Uni<Void> insert(User ignored) {
             throw new UnsupportedOperationException("list queries do not insert users");
           }

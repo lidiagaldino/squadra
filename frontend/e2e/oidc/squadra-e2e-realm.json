@@ -34,11 +34,14 @@
       "directAccessGrantsEnabled": false,
       "fullScopeAllowed": false,
       "serviceAccountsEnabled": false,
-      "redirectUris": ["http://127.0.0.1:3000/auth/callback"],
-      "webOrigins": ["http://127.0.0.1:3000"],
+      "redirectUris": [
+        "http://127.0.0.1:3000/auth/callback",
+        "http://127.0.0.1:3011/auth/callback"
+      ],
+      "webOrigins": ["http://127.0.0.1:3000", "http://127.0.0.1:3011"],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://127.0.0.1:3000/*"
+        "post.logout.redirect.uris": "http://127.0.0.1:3011/*"
       },
       "protocolMappers": [
         {
