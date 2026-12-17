@@ -12,6 +12,8 @@ public final class ChampionshipMemberEntityMapper {
     entity.userId = member.userId();
     entity.role = member.role().name();
     entity.createdAt = member.createdAt();
+    entity.updatedAt = member.updatedAt();
+    entity.version = member.version();
     return entity;
   }
 }

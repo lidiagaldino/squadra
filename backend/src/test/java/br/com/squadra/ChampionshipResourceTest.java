@@ -59,7 +59,6 @@ class ChampionshipResourceTest {
 
   @BeforeEach
   void clearChampionships() {
-    execute("DELETE FROM championship_members");
     execute("DELETE FROM championships");
   }
 

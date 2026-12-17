@@ -56,7 +56,8 @@ public class CreateChampionship {
                       command.timeZone(),
                       now);
               ChampionshipMember owner =
-                  new ChampionshipMember(championship.id(), user.id(), MembershipRole.OWNER, now);
+                  new ChampionshipMember(
+                      championship.id(), user.id(), MembershipRole.OWNER, now, now, 0);
               return championships
                   .insert(championship)
                   .chain(() -> members.insert(owner))
