@@ -4,7 +4,10 @@ import {
   fetchChampionshipMember,
   replaceChampionshipMemberPermissions,
 } from "@/lib/api/members";
-import { updateCollaboratorPermissionsAction } from "./actions";
+import {
+  refreshCollaboratorPermissionsAction,
+  updateCollaboratorPermissionsAction,
+} from "./actions";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -80,5 +83,123 @@ describe("collaborator permission server action", () => {
       values: { editChampionship: true, justification },
     });
     expect(fetchMemberMock).toHaveBeenCalledWith(championshipId, memberId);
+  });
+
+  it("grants championship editing and revalidates every affected server route", async () => {
+    const editableMember = {
+      ...member,
+      permissions: ["EDIT_CHAMPIONSHIP"] as ["EDIT_CHAMPIONSHIP"],
+      effectivePermissions: ["READ_CHAMPIONSHIP", "EDIT_CHAMPIONSHIP"] as [
+        "READ_CHAMPIONSHIP",
+        "EDIT_CHAMPIONSHIP",
+      ],
+      version: 6,
+    };
+    replacePermissionsMock.mockResolvedValue({
+      member: editableMember,
+      etag: '"6"',
+    });
+    const { revalidatePath } = await import("next/cache");
+    vi.mocked(revalidatePath).mockClear();
+
+    const state = await updateCollaboratorPermissionsAction(
+      championshipId,
+      memberId,
+      { kind: "idle", version: 5 },
+      form({
+        version: "5",
+        editChampionship: "on",
+        justification: "Apoio na atualização dos dados",
+      }),
+    );
+
+    expect(state).toMatchObject({
+      kind: "saved",
+      version: 6,
+      member: editableMember,
+    });
+    expect(replacePermissionsMock).toHaveBeenCalledWith(
+      championshipId,
+      memberId,
+      5,
+      ["EDIT_CHAMPIONSHIP"],
+      "Apoio na atualização dos dados",
+    );
+    expect(revalidatePath).toHaveBeenCalledWith(
+      `/championships/${championshipId}`,
+    );
+    expect(revalidatePath).toHaveBeenCalledWith(
+      `/championships/${championshipId}/edit`,
+    );
+    expect(revalidatePath).toHaveBeenCalledWith(
+      `/championships/${championshipId}/collaborators`,
+    );
+  });
+
+  it("revokes editing by sending an empty permission set", async () => {
+    replacePermissionsMock.mockResolvedValue({ member, etag: '"5"' });
+
+    const state = await updateCollaboratorPermissionsAction(
+      championshipId,
+      memberId,
+      { kind: "idle", version: 4 },
+      form({
+        version: "4",
+        justification: "Retorno ao acesso de leitura",
+      }),
+    );
+
+    expect(state.kind).toBe("saved");
+    expect(replacePermissionsMock).toHaveBeenCalledWith(
+      championshipId,
+      memberId,
+      4,
+      [],
+      "Retorno ao acesso de leitura",
+    );
+  });
+
+  it("sanitizes denied updates and preserves a null stale lookup", async () => {
+    replacePermissionsMock.mockRejectedValueOnce(
+      new ChampionshipApiError("forbidden"),
+    );
+    const denied = await updateCollaboratorPermissionsAction(
+      championshipId,
+      memberId,
+      { kind: "idle", version: 5 },
+      form({ version: "5", justification: "Permissão solicitada" }),
+    );
+    expect(denied).toMatchObject({
+      kind: "error",
+      message: "Somente a proprietária pode alterar permissões.",
+    });
+
+    replacePermissionsMock.mockRejectedValueOnce(
+      new ChampionshipApiError("stale-version"),
+    );
+    fetchMemberMock.mockRejectedValueOnce(new Error("read unavailable"));
+    const stale = await updateCollaboratorPermissionsAction(
+      championshipId,
+      memberId,
+      { kind: "idle", version: 4 },
+      form({ version: "4", justification: "Conferir versão atual" }),
+    );
+    expect(stale).toMatchObject({ kind: "conflict", currentMember: null });
+  });
+
+  it("refreshes current member state only for valid scoped identifiers", async () => {
+    fetchMemberMock.mockResolvedValue({ member, etag: '"5"' });
+
+    await expect(
+      refreshCollaboratorPermissionsAction(championshipId, memberId),
+    ).resolves.toEqual(member);
+    await expect(
+      refreshCollaboratorPermissionsAction("bad-id", memberId),
+    ).resolves.toBeNull();
+
+    fetchMemberMock.mockRejectedValueOnce(new Error("unavailable"));
+    await expect(
+      refreshCollaboratorPermissionsAction(championshipId, memberId),
+    ).resolves.toBeNull();
   });
 });

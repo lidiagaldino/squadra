@@ -38,35 +38,45 @@ public class UpdateChampionship {
       UUID championshipId, long expectedVersion, ChampionshipPatch patch) {
     Objects.requireNonNull(championshipId, "championshipId is required");
     Objects.requireNonNull(patch, "patch is required");
-    var identity = identities.currentIdentity();
     return unitOfWork.withTransaction(() ->
-        users
-            .findByIssuerAndSubject(identity.issuer(), identity.subject())
-            .flatMap(optionalUser -> {
-              var user = optionalUser.orElseThrow(LocalIdentityNotProvisionedException::new);
-              return queries
-                  .findDetailsByMember(championshipId, user.id())
-                  .flatMap(optionalDetails -> {
-                    var details = optionalDetails.orElseThrow(ChampionshipNotFoundException::new);
-                    if (!details.access().canEditChampionship()) {
-                      return Uni.createFrom()
-                          .failure(new InsufficientChampionshipPermissionException());
-                    }
-                    Championship current = details.championship();
-                    if (current.version() != expectedVersion) {
-                      return Uni.createFrom().failure(new ChampionshipVersionConflictException());
-                    }
-                    Championship updated = apply(current, patch);
-                    if (sameMetadata(current, updated)) {
-                      return Uni.createFrom().item(details);
-                    }
-                    return championships
-                        .update(updated, expectedVersion)
-                        .map(version ->
-                            new ChampionshipDetails(
-                                updated.withVersion(version), details.access()));
-                  });
+        authorizedDetails(championshipId)
+            .flatMap(details -> {
+              Championship current = details.championship();
+              if (current.version() != expectedVersion) {
+                return Uni.createFrom().failure(new ChampionshipVersionConflictException());
+              }
+              Championship updated = apply(current, patch);
+              if (sameMetadata(current, updated)) {
+                return Uni.createFrom().item(details);
+              }
+              return championships
+                  .update(updated, expectedVersion)
+                  .map(version ->
+                      new ChampionshipDetails(updated.withVersion(version), details.access()));
             }));
+  }
+
+  public Uni<Void> requireEditAccess(UUID championshipId) {
+    Objects.requireNonNull(championshipId, "championshipId is required");
+    return unitOfWork.withSession(() -> authorizedDetails(championshipId).replaceWithVoid());
+  }
+
+  private Uni<ChampionshipDetails> authorizedDetails(UUID championshipId) {
+    var identity = identities.currentIdentity();
+    return users
+        .findByIssuerAndSubject(identity.issuer(), identity.subject())
+        .flatMap(optionalUser -> {
+          var user = optionalUser.orElseThrow(LocalIdentityNotProvisionedException::new);
+          return queries
+              .findDetailsByMember(championshipId, user.id())
+              .map(optionalDetails ->
+                  optionalDetails.orElseThrow(ChampionshipNotFoundException::new))
+              .invoke(details -> {
+                if (!details.access().canEditChampionship()) {
+                  throw new InsufficientChampionshipPermissionException();
+                }
+              });
+        });
   }
 
   private Championship apply(Championship current, ChampionshipPatch patch) {

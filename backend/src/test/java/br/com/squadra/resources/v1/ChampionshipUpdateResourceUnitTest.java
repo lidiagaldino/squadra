@@ -39,6 +39,7 @@ class ChampionshipUpdateResourceUnitTest {
         resource.patch(UUID.randomUUID().toString(), null, "{}").await().indefinitely(), 401);
 
     when(identity.isAnonymous()).thenReturn(false);
+    when(useCase.requireEditAccess(any())).thenReturn(Uni.createFrom().voidItem());
     assertProblem(resource.patch("malformed", "\"0\"", "{}").await().indefinitely(), 404);
     Response missingPrecondition =
         resource.patch(UUID.randomUUID().toString(), null, "{}").await().indefinitely();
@@ -49,6 +50,21 @@ class ChampionshipUpdateResourceUnitTest {
     assertProblem(
         resource.patch(UUID.randomUUID().toString(), "\"1\", \"2\"", "{}").await().indefinitely(),
         400);
+  }
+
+  @Test
+  void mapsAuthorizationFailuresBeforeMissingOrMalformedPreconditions() {
+    when(identity.isAnonymous()).thenReturn(false);
+    UUID id = UUID.randomUUID();
+    when(useCase.requireEditAccess(any()))
+        .thenReturn(Uni.createFrom().failure(new ChampionshipNotFoundException()));
+    assertProblem(resource.patch(id.toString(), null, "{}").await().indefinitely(), 404);
+    assertProblem(resource.patch(id.toString(), "malformed", "{}").await().indefinitely(), 404);
+
+    when(useCase.requireEditAccess(any()))
+        .thenReturn(Uni.createFrom().failure(new InsufficientChampionshipPermissionException()));
+    assertProblem(resource.patch(id.toString(), null, "{}").await().indefinitely(), 403);
+    assertProblem(resource.patch(id.toString(), "malformed", "{}").await().indefinitely(), 403);
   }
 
   @Test

@@ -461,6 +461,41 @@ class ChampionshipResourceTest {
   }
 
   @Test
+  void checksChampionshipAccessBeforeReturningIfMatchSyntaxErrors() {
+    String ownerToken = token("if-match-owner", null);
+    String collaboratorToken = token("if-match-collaborator", null);
+    String outsiderToken = token("if-match-outsider", null);
+    provision(ownerToken);
+    provision(collaboratorToken);
+    provision(outsiderToken);
+    UUID championshipId =
+        UUID.fromString(
+            create(ownerToken, json("If-Match authorization order")).jsonPath().getString("id"));
+    addCollaborator(championshipId, userId("if-match-collaborator"), false);
+
+    assertProblem(
+        patch(outsiderToken, championshipId.toString(), null, "{\"name\":\"No access\"}"), 404);
+    assertProblem(
+        patch(outsiderToken, championshipId.toString(), "\"999\"", "{\"name\":\"No access\"}"),
+        404);
+    assertProblem(
+        patch(outsiderToken, championshipId.toString(), "malformed", "{\"name\":\"No access\"}"),
+        404);
+    assertProblem(
+        patch(collaboratorToken, championshipId.toString(), null, "{\"name\":\"Read only\"}"), 403);
+    assertProblem(
+        patch(
+            collaboratorToken, championshipId.toString(), "malformed", "{\"name\":\"Read only\"}"),
+        403);
+
+    assertProblem(
+        patch(ownerToken, championshipId.toString(), null, "{\"name\":\"Missing tag\"}"), 428);
+    assertProblem(
+        patch(ownerToken, championshipId.toString(), "malformed", "{\"name\":\"Malformed tag\"}"),
+        400);
+  }
+
+  @Test
   void updatesOnlyEditableFieldsAndRequiresTheCurrentVersion() {
     String ownerToken = token("update-owner", null);
     String otherToken = token("update-other", null);
