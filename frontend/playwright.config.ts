@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3000";
+const webPort = new URL(baseURL).port || "3000";
 const oidcIssuer =
   process.env.SQUADRA_E2E_OIDC_ISSUER ??
   "http://localhost:8180/realms/squadra-e2e";
@@ -80,7 +81,7 @@ export default defineConfig({
       },
     },
     {
-      command: "pnpm dev --hostname 127.0.0.1 --port 3000",
+      command: `pnpm dev --hostname 127.0.0.1 --port ${webPort}`,
       url: baseURL,
       timeout: 180_000,
       reuseExistingServer: false,

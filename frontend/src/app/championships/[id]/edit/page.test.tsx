@@ -32,7 +32,11 @@ describe("championship edit route", () => {
   beforeEach(() => {
     getAdminAccessMock.mockResolvedValue({
       kind: "authenticated",
-      profile: { displayName: "Organizadora", email: null },
+      profile: {
+        localUserId: "7e757c2e-fd08-42a5-810c-6d35c6e1a7cf",
+        displayName: "Organizadora",
+        email: null,
+      },
     });
     fetchDetailsMock.mockReset();
     fetchDetailsMock.mockResolvedValue({
@@ -46,6 +50,7 @@ describe("championship edit route", () => {
       status: "DRAFT",
       isPublished: false,
       membershipRole: "OWNER",
+      effectivePermissions: ["READ_CHAMPIONSHIP", "EDIT_CHAMPIONSHIP"],
       createdAt: "2026-01-10T12:00:00Z",
       updatedAt: "2026-01-10T12:00:00Z",
       version: 1,
@@ -71,5 +76,33 @@ describe("championship edit route", () => {
       EditChampionshipPage({ params: Promise.resolve({ id }) }),
     ).rejects.toThrow("redirect:/login");
     expect(fetchDetailsMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps direct edit navigation read-only when the backend grants no edit permission", async () => {
+    fetchDetailsMock.mockResolvedValue({
+      id,
+      name: "Collaborator cup",
+      description: null,
+      startDate: null,
+      endDate: null,
+      location: null,
+      timeZone: "America/Sao_Paulo",
+      status: "DRAFT",
+      isPublished: false,
+      membershipRole: "COLLABORATOR",
+      effectivePermissions: ["READ_CHAMPIONSHIP"],
+      createdAt: "2026-01-10T12:00:00Z",
+      updatedAt: "2026-01-10T12:00:00Z",
+      version: 1,
+    });
+
+    const html = renderToStaticMarkup(
+      await EditChampionshipPage({ params: Promise.resolve({ id }) }),
+    );
+
+    expect(html).toContain("Acesso somente para leitura");
+    expect(html).toContain("não tem permissão para editar");
+    expect(html).not.toContain('name="timeZone"');
+    expect(html).toContain(`href="/championships/${id}"`);
   });
 });

@@ -13,8 +13,10 @@ import type {
   ChampionshipListResult,
   ChampionshipPage,
 } from "@/lib/api/championship-types";
+import type { InvitationListResult } from "@/lib/api/invitation-types";
 import { ChampionshipCard } from "./championship-card";
 import { ChampionshipEmptyState } from "./championship-empty-state";
+import { ReceivedInvitationsPanel } from "./received-invitations-panel";
 
 const unavailableMessage =
   "Não foi possível carregar seus campeonatos. Tente novamente em instantes.";
@@ -29,9 +31,11 @@ function resultMessage(
 }
 
 export function ChampionshipList({
+  invitationsResult,
   initialResult,
 }: {
   initialResult: ChampionshipListResult;
+  invitationsResult: InvitationListResult;
 }) {
   const [pages, setPages] = useState<ChampionshipPage[]>(
     initialResult.kind === "loaded" ? [initialResult.page] : [],
@@ -68,6 +72,7 @@ export function ChampionshipList({
     return (
       <div className="space-y-5">
         <DashboardHeading />
+        <ReceivedInvitationsPanel initialResult={invitationsResult} />
         <Alert variant="destructive">
           <CircleAlert aria-hidden="true" />
           <AlertTitle>Não foi possível carregar os campeonatos</AlertTitle>
@@ -99,11 +104,20 @@ export function ChampionshipList({
     );
   }
 
-  if (items.length === 0) return <ChampionshipEmptyState />;
+  if (items.length === 0) {
+    return (
+      <div className="flex flex-col gap-6 md:gap-8">
+        <DashboardHeading />
+        <ReceivedInvitationsPanel initialResult={invitationsResult} />
+        <ChampionshipEmptyState />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6 md:gap-8">
       <DashboardHeading />
+      <ReceivedInvitationsPanel initialResult={invitationsResult} />
       <section
         aria-label="Lista de campeonatos"
         className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2 lg:gap-6"
@@ -161,7 +175,7 @@ function DashboardHeading() {
           Meus campeonatos
         </h1>
         <p className="max-w-2xl text-sm leading-6 text-on-surface-variant">
-          Gerencie suas competições e acesse os detalhes de cada campeonato.
+          Gerencie suas competições e responda aos convites recebidos.
         </p>
       </div>
       <Link

@@ -1,4 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 
@@ -20,7 +23,7 @@ async function login(page: Page, credentials = organizerA) {
   await page.locator("#kc-login").click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(
-    page.getByRole("heading", { name: "Meus campeonatos" }),
+    page.getByRole("heading", { name: "Meus campeonatos" }).first(),
   ).toBeVisible();
 }
 
@@ -72,6 +75,64 @@ function controlDisposableService(...args: string[]) {
     ["compose", "--project-name", project, "-f", composeFile, ...args],
     { encoding: "utf8", stdio: "pipe", maxBuffer: 4 * 1024 * 1024 },
   );
+}
+
+function createInvitationFixture({
+  championshipId,
+  invitationId,
+  ownerUserId,
+  recipientUserId,
+}: {
+  championshipId: string;
+  invitationId: string;
+  ownerUserId: string;
+  recipientUserId: string;
+}) {
+  const ids = [championshipId, invitationId, ownerUserId, recipientUserId];
+  if (ids.some((id) => !/^[0-9a-f-]{36}$/i.test(id))) {
+    throw new Error("The disposable invitation fixture requires UUID values.");
+  }
+  const sql = `INSERT INTO championship_invitations (id, championship_id, invited_by_user_id, recipient_user_id, status, created_at, expires_at) VALUES ('${invitationId}'::uuid, '${championshipId}'::uuid, '${ownerUserId}'::uuid, '${recipientUserId}'::uuid, 'PENDING', now(), now() + INTERVAL '168 hours')`;
+  controlDisposableService(
+    "exec",
+    "-T",
+    "postgres",
+    "psql",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-U",
+    "squadra_e2e",
+    "-d",
+    "squadra_e2e",
+    "-c",
+    sql,
+  );
+}
+
+async function registerOrganizer(page: Page, email: string, password: string) {
+  await page.goto("/login");
+  await page.getByRole("link", { name: "Criar conta gratuita" }).click();
+  await page.getByRole("link", { name: /Register|Registrar/i }).click();
+  await page.locator("#username").fill(email);
+  await page.locator("#firstName").fill("E2E");
+  await page.locator("#lastName").fill("Owner");
+  await page.locator("#email").fill(email);
+  await page.locator("#password").fill(password);
+  await page.locator("#password-confirm").fill(password);
+  await page.getByRole("button", { name: "Register" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+}
+
+async function openAccountAndReadIdentifier(page: Page, width: number) {
+  const details = page.locator(
+    width < 1024 ? "header details.user-menu" : "aside details.user-menu",
+  );
+  await details.locator("summary").click();
+  const identifier = (
+    await details.locator("fieldset code").textContent()
+  )?.trim();
+  expect(identifier).toMatch(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i);
+  return { details, identifier: identifier as string };
 }
 
 async function expectNoHorizontalOverflow(page: Page, width: number) {
@@ -402,6 +463,199 @@ test("authenticated championship lifecycle, authorization, isolation and conflic
   await expect(page).toHaveURL(/\/($|login)/);
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/login$/);
+});
+
+test("recipient accepts a read-only invitation and cannot cross championship boundaries", async ({
+  browser,
+  page,
+}, testInfo) => {
+  const ownerEmail = `i024-owner-${Date.now()}@squadra.test`;
+  const ownerPassword = "SquadraE2e!2026Owner";
+  await registerOrganizer(page, ownerEmail, ownerPassword);
+  const { details: ownerMenu, identifier: ownerUserId } =
+    await openAccountAndReadIdentifier(page, 1440);
+  await ownerMenu.locator("summary").click();
+
+  await page.goto("/championships/new");
+  const championshipName = `I02.4 Invitation ${Date.now()}`;
+  await page.getByLabel("Nome do campeonato *").fill(championshipName);
+  await page.getByRole("button", { name: "Criar campeonato" }).click();
+  const detailLink = page.getByRole("link", {
+    name: "Ver detalhes do campeonato",
+  });
+  const detailPath = await detailLink.getAttribute("href");
+  expect(detailPath).toMatch(/^\/championships\/[0-9a-f-]{36}$/i);
+  const championshipId = (detailPath as string).split("/").at(-1) as string;
+
+  await page.goto("/auth/logout");
+  const recipientContext = await browser.newContext();
+  const recipientPage = await recipientContext.newPage();
+  const directApiRequests: string[] = [];
+  recipientPage.on("request", (request) => {
+    if (new URL(request.url()).port === "8081") {
+      directApiRequests.push(request.url());
+    }
+  });
+  await login(recipientPage, organizerA);
+  const recipientMenu = await openAccountAndReadIdentifier(recipientPage, 1280);
+  const recipientUserId = recipientMenu.identifier;
+  await recipientMenu.details.locator("summary").click();
+
+  const invitationId = randomUUID();
+  createInvitationFixture({
+    championshipId,
+    invitationId,
+    ownerUserId,
+    recipientUserId,
+  });
+
+  await mkdir(join(testInfo.outputDir, "i02.4"), { recursive: true });
+  await recipientPage.goto("/dashboard");
+  await expect(
+    recipientPage.getByRole("heading", { name: "Convites recebidos" }),
+  ).toBeVisible();
+  await expect(recipientPage.getByText(championshipName)).toBeVisible();
+  await expect(
+    recipientPage.getByText("Acesso inicial: somente visualização"),
+  ).toBeVisible();
+  await checkA11y(recipientPage, "dashboard with received invitation");
+
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    await recipientPage.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(recipientPage, width);
+    await recipientPage.screenshot({
+      path: join(testInfo.outputDir, "i02.4", `dashboard-${width}.png`),
+      fullPage: true,
+    });
+  }
+
+  await recipientPage.setViewportSize({ width: 1440, height: 900 });
+  await recipientPage.getByRole("link", { name: "Ver convite" }).click();
+  await expect(
+    recipientPage.getByRole("heading", { name: championshipName }),
+  ).toBeVisible();
+  await checkA11y(recipientPage, "pending invitation details");
+  await recipientPage.keyboard.press("Tab");
+  const acceptButton = recipientPage.getByRole("button", {
+    name: "Aceitar convite",
+  });
+  await tabUntilFocused(recipientPage, acceptButton);
+  await mkdir(join(testInfo.outputDir, "i02.4"), { recursive: true });
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    await recipientPage.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(recipientPage, width);
+    await recipientPage.screenshot({
+      path: join(testInfo.outputDir, "i02.4", `invitation-${width}.png`),
+      fullPage: true,
+    });
+  }
+  await recipientPage.setViewportSize({ width: 1440, height: 900 });
+  await recipientPage.route("**/invitations/**", async (route) => {
+    if (route.request().method() === "POST") {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    }
+    await route.continue();
+  });
+  await acceptButton.focus();
+  await recipientPage.keyboard.press("Enter");
+  const pendingAcceptButton = recipientPage.getByRole("button", {
+    name: /Processando/,
+  });
+  await expect(pendingAcceptButton).toBeDisabled();
+  await expect(
+    recipientPage.getByRole("link", { name: "Acessar campeonato" }),
+  ).toBeVisible();
+  await recipientPage.unroute("**/invitations/**");
+  await recipientPage.getByRole("link", { name: "Acessar campeonato" }).click();
+  await expect(recipientPage).toHaveURL(new RegExp(`${championshipId}$`));
+  await expect(
+    recipientPage.getByRole("heading", { name: championshipName }),
+  ).toBeVisible();
+  await expect(
+    recipientPage.getByText("Colaboradora", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    recipientPage.getByText("Somente visualização", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    recipientPage.getByRole("link", { name: "Editar informações" }),
+  ).toHaveCount(0);
+  await checkA11y(recipientPage, "read-only collaborator championship details");
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    await recipientPage.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(recipientPage, width);
+    await recipientPage.screenshot({
+      path: join(testInfo.outputDir, "i02.4", `read-only-${width}.png`),
+      fullPage: true,
+    });
+  }
+
+  await recipientPage.goto(`${detailPath}/edit`);
+  await expect(
+    recipientPage.getByText("Acesso somente para leitura", { exact: true }),
+  ).toBeVisible();
+  await expect(recipientPage.getByLabel("Nome do campeonato *")).toHaveCount(0);
+
+  await recipientPage.goto("/dashboard");
+  const championshipCard = recipientPage.getByRole("link", {
+    name: `Ver detalhes: ${championshipName}`,
+  });
+  await expect(championshipCard).toBeVisible();
+
+  const accountContext = await browser.newContext();
+  const accountPage = await accountContext.newPage();
+  accountPage.on("request", (request) => {
+    if (new URL(request.url()).port === "8081") {
+      directApiRequests.push(request.url());
+    }
+  });
+  await login(accountPage, organizerA);
+  await mkdir(join(testInfo.outputDir, "i02.4"), { recursive: true });
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    await accountPage.setViewportSize({ width, height: 900 });
+    const { details: accountMenu, identifier } =
+      await openAccountAndReadIdentifier(accountPage, width);
+    if (width === 390) expect(identifier).toBe(recipientUserId);
+    await checkA11y(accountPage, `account menu at ${width}px`);
+    await accountPage.screenshot({
+      path: join(testInfo.outputDir, "i02.4", `account-menu-${width}.png`),
+      fullPage: true,
+    });
+    await accountMenu.locator("summary").click();
+  }
+
+  await accountPage.setViewportSize({ width: 390, height: 844 });
+  const { details: mobileMenu } = await openAccountAndReadIdentifier(
+    accountPage,
+    390,
+  );
+  await accountPage
+    .context()
+    .grantPermissions(["clipboard-read", "clipboard-write"]);
+  await mobileMenu
+    .getByRole("button", { name: "Copiar identificador" })
+    .click();
+  await expect(accountPage.getByRole("status")).toContainText(
+    "Identificador copiado",
+  );
+  await expect
+    .poll(() => accountPage.evaluate(() => navigator.clipboard.readText()))
+    .toBe(recipientUserId);
+  expect(directApiRequests).toEqual([]);
+  await accountContext.close();
+
+  const unrelatedContext = await browser.newContext();
+  const unrelatedPage = await unrelatedContext.newPage();
+  await login(unrelatedPage, organizerB);
+  await expect(
+    unrelatedPage.getByText("Você ainda não tem campeonatos"),
+  ).toBeVisible();
+  await unrelatedPage.goto(detailPath as string);
+  await expect(
+    unrelatedPage.getByRole("heading", { name: "Esta página não existe" }),
+  ).toBeVisible();
+  await unrelatedContext.close();
+  await recipientContext.close();
 });
 
 test("organizer session expires and protected details stay inaccessible", async ({

@@ -32,6 +32,32 @@ export default async function EditChampionshipPage({ params }: PageProps) {
   const { id } = await params;
   try {
     const championship = await fetchChampionshipDetails(id);
+    if (!championship.effectivePermissions.includes("EDIT_CHAMPIONSHIP")) {
+      return (
+        <AuthenticatedShell
+          pageTitle="Editar campeonato"
+          profile={access.profile}
+        >
+          <div className="mx-auto max-w-2xl space-y-5">
+            <Link
+              className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-on-surface-variant hover:text-primary"
+              href={`/championships/${encodeURIComponent(championship.id)}`}
+            >
+              <ArrowLeft aria-hidden="true" className="size-5" />
+              Voltar para os detalhes
+            </Link>
+            <Alert role="status">
+              <CircleAlert aria-hidden="true" />
+              <AlertTitle>Acesso somente para leitura</AlertTitle>
+              <AlertDescription>
+                Você pode consultar este campeonato, mas não tem permissão para
+                editar suas informações.
+              </AlertDescription>
+            </Alert>
+          </div>
+        </AuthenticatedShell>
+      );
+    }
     return (
       <AuthenticatedShell
         pageTitle="Editar campeonato"

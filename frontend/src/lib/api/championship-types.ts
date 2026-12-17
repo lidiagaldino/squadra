@@ -6,8 +6,10 @@ export type ChampionshipListItem = {
   location: string | null;
   status: "DRAFT";
   isPublished: false;
-  membershipRole: "OWNER";
+  membershipRole: "OWNER" | "COLLABORATOR";
 };
+
+export type ChampionshipPermission = "READ_CHAMPIONSHIP" | "EDIT_CHAMPIONSHIP";
 
 export type ChampionshipPage = {
   items: ChampionshipListItem[];
@@ -20,6 +22,7 @@ export type ChampionshipDetails = ChampionshipListItem & {
   createdAt: string;
   updatedAt: string;
   version: number;
+  effectivePermissions: ChampionshipPermission[];
 };
 
 export type ChampionshipEditableFields = {

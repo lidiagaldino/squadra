@@ -25,6 +25,10 @@ const championship = {
   status: "DRAFT" as const,
   isPublished: false as const,
   membershipRole: "OWNER" as const,
+  effectivePermissions: ["READ_CHAMPIONSHIP", "EDIT_CHAMPIONSHIP"] as [
+    "READ_CHAMPIONSHIP",
+    "EDIT_CHAMPIONSHIP",
+  ],
   createdAt: "2026-01-10T12:00:00Z",
   updatedAt: "2026-01-10T12:00:00Z",
   version: 2,

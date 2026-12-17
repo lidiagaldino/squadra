@@ -108,6 +108,7 @@ export async function getAdminAccess(): Promise<AdminAccessResult> {
 
     const sessionUser = session.user as Record<string, unknown>;
     const profile: OrganizerProfile = {
+      localUserId: payload.id,
       displayName:
         optionalText(payload.displayName) ??
         optionalText(sessionUser.name) ??

@@ -45,7 +45,7 @@ function isChampionshipListItem(value: unknown): value is ChampionshipListItem {
     isOptionalString(item.location) &&
     item.status === "DRAFT" &&
     item.isPublished === false &&
-    item.membershipRole === "OWNER"
+    (item.membershipRole === "OWNER" || item.membershipRole === "COLLABORATOR")
   );
 }
 
@@ -69,14 +69,20 @@ function isChampionshipDetails(value: unknown): value is ChampionshipDetails {
     typeof details.updatedAt === "string" &&
     typeof details.version === "number" &&
     Number.isSafeInteger(details.version) &&
-    details.version >= 0
+    details.version >= 0 &&
+    Array.isArray(details.effectivePermissions) &&
+    details.effectivePermissions.every(
+      (permission) =>
+        permission === "READ_CHAMPIONSHIP" ||
+        permission === "EDIT_CHAMPIONSHIP",
+    )
   );
 }
 
-async function authorizedFetch(
+export async function authorizedFetch(
   path: string,
   request: {
-    method: "GET" | "PATCH";
+    method: "GET" | "POST" | "PATCH";
     headers?: Record<string, string>;
     body?: string;
   } = { method: "GET" },
@@ -112,7 +118,7 @@ async function authorizedFetch(
   }
 }
 
-function mapResponseError(status: number): ChampionshipApiError {
+export function mapResponseError(status: number): ChampionshipApiError {
   if (status === 401) return new ChampionshipApiError("unauthenticated");
   if (status === 403) return new ChampionshipApiError("forbidden");
   if (status === 404) return new ChampionshipApiError("not-found");
