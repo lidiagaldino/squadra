@@ -71,6 +71,7 @@ describe("championship details route", () => {
     expect(html).toContain("18/04/2026 – 23/05/2026");
     expect(html).toContain("Rascunho privado");
     expect(html).toContain("Editar informações");
+    expect(html).toContain("Gerenciar organizadoras");
   });
 
   it("renders approved fallbacks when optional details are absent", async () => {

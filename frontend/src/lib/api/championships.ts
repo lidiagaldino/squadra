@@ -82,7 +82,7 @@ function isChampionshipDetails(value: unknown): value is ChampionshipDetails {
 export async function authorizedFetch(
   path: string,
   request: {
-    method: "GET" | "POST" | "PATCH";
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     headers?: Record<string, string>;
     body?: string;
   } = { method: "GET" },

@@ -399,6 +399,37 @@ class InvitationUseCasesTest {
         return findByChampionshipAndUser(championshipId, userId);
       }
 
+      @Override
+      public Uni<List<ChampionshipMember>> listByChampionship(
+          UUID championshipId,
+          int fetchLimit,
+          Optional<br.com.squadra.application.championship.ChampionshipCursor> cursor) {
+        return Uni.createFrom().item(List.of());
+      }
+
+      @Override
+      public Uni<ChampionshipMember> advanceVersion(
+          UUID championshipId, UUID userId, java.time.Instant updatedAt) {
+        var current = values.get(key(championshipId, userId));
+        if (current == null) return Uni.createFrom().failure(new IllegalStateException());
+        var updated =
+            new ChampionshipMember(
+                current.championshipId(),
+                current.userId(),
+                current.role(),
+                current.createdAt(),
+                updatedAt,
+                current.version() + 1);
+        add(updated);
+        return Uni.createFrom().item(updated);
+      }
+
+      @Override
+      public Uni<Void> remove(UUID championshipId, UUID userId) {
+        values.remove(key(championshipId, userId));
+        return Uni.createFrom().voidItem();
+      }
+
       private String key(UUID championshipId, UUID userId) {
         return championshipId + ":" + userId;
       }

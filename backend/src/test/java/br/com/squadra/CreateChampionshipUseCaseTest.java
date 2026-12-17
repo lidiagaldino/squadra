@@ -100,6 +100,25 @@ class CreateChampionshipUseCaseTest {
                   UUID championshipId, UUID userId) {
                 return Uni.createFrom().item(Optional.empty());
               }
+
+              @Override
+              public Uni<List<ChampionshipMember>> listByChampionship(
+                  UUID championshipId,
+                  int fetchLimit,
+                  Optional<br.com.squadra.application.championship.ChampionshipCursor> cursor) {
+                return Uni.createFrom().item(List.of());
+              }
+
+              @Override
+              public Uni<ChampionshipMember> advanceVersion(
+                  UUID championshipId, UUID userId, Instant updatedAt) {
+                return Uni.createFrom().failure(new UnsupportedOperationException());
+              }
+
+              @Override
+              public Uni<Void> remove(UUID championshipId, UUID userId) {
+                return Uni.createFrom().voidItem();
+              }
             },
             unitOfWork);
 
@@ -142,6 +161,25 @@ class CreateChampionshipUseCaseTest {
           public Uni<Optional<ChampionshipMember>> findByChampionshipAndUserForUpdate(
               UUID championshipId, UUID userId) {
             return Uni.createFrom().item(Optional.empty());
+          }
+
+          @Override
+          public Uni<List<ChampionshipMember>> listByChampionship(
+              UUID championshipId,
+              int fetchLimit,
+              Optional<br.com.squadra.application.championship.ChampionshipCursor> cursor) {
+            return Uni.createFrom().item(List.of());
+          }
+
+          @Override
+          public Uni<ChampionshipMember> advanceVersion(
+              UUID championshipId, UUID userId, Instant updatedAt) {
+            return Uni.createFrom().failure(new UnsupportedOperationException());
+          }
+
+          @Override
+          public Uni<Void> remove(UUID championshipId, UUID userId) {
+            return Uni.createFrom().voidItem();
           }
         },
         unitOfWork);

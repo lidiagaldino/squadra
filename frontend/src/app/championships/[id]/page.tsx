@@ -131,13 +131,23 @@ export default async function ChampionshipDetailsPage({ params }: PageProps) {
             {details.name}
           </h1>
           {canEdit ? (
-            <Link
-              className={`${buttonVariants()} w-full sm:w-fit`}
-              href={`/championships/${encodeURIComponent(details.id)}/edit`}
-            >
-              <Pencil aria-hidden="true" className="size-4" />
-              Editar informações
-            </Link>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <Link
+                className={`${buttonVariants()} w-full sm:w-fit`}
+                href={`/championships/${encodeURIComponent(details.id)}/edit`}
+              >
+                <Pencil aria-hidden="true" className="size-4" />
+                Editar informações
+              </Link>
+              {details.membershipRole === "OWNER" ? (
+                <Link
+                  className={`${buttonVariants({ variant: "outline" })} w-full sm:w-fit`}
+                  href={`/championships/${encodeURIComponent(details.id)}/collaborators`}
+                >
+                  Gerenciar organizadoras
+                </Link>
+              ) : null}
+            </div>
           ) : null}
         </section>
 
