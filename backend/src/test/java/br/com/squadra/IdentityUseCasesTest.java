@@ -67,6 +67,11 @@ class IdentityUseCasesTest {
           }
 
           @Override
+          public Uni<Optional<User>> findById(java.util.UUID id) {
+            return Uni.createFrom().item(Optional.of(winner).filter(user -> user.id().equals(id)));
+          }
+
+          @Override
           public Uni<Void> insert(User candidate) {
             return Uni.createFrom().failure(new UserIdentityConflictException());
           }
@@ -120,6 +125,12 @@ class IdentityUseCasesTest {
     @Override
     public Uni<Optional<User>> findByIssuerAndSubject(String issuer, String subject) {
       return Uni.createFrom().item(Optional.ofNullable(rows.get(new IdentityKey(issuer, subject))));
+    }
+
+    @Override
+    public Uni<Optional<User>> findById(java.util.UUID id) {
+      return Uni.createFrom()
+          .item(rows.values().stream().filter(user -> user.id().equals(id)).findFirst());
     }
 
     @Override

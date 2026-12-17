@@ -82,9 +82,25 @@ class CreateChampionshipUseCaseTest {
                 throw new UnsupportedOperationException("creation does not update championships");
               }
             },
-            member ->
-                Uni.createFrom()
-                    .failure(new IllegalStateException("membership persistence failed")),
+            new ChampionshipMemberRepository() {
+              @Override
+              public Uni<Void> insert(ChampionshipMember member) {
+                return Uni.createFrom()
+                    .failure(new IllegalStateException("membership persistence failed"));
+              }
+
+              @Override
+              public Uni<Optional<ChampionshipMember>> findByChampionshipAndUser(
+                  UUID championshipId, UUID userId) {
+                return Uni.createFrom().item(Optional.empty());
+              }
+
+              @Override
+              public Uni<Optional<ChampionshipMember>> findByChampionshipAndUserForUpdate(
+                  UUID championshipId, UUID userId) {
+                return Uni.createFrom().item(Optional.empty());
+              }
+            },
             unitOfWork);
 
     assertThrows(
@@ -109,11 +125,25 @@ class CreateChampionshipUseCaseTest {
             throw new UnsupportedOperationException("creation does not update championships");
           }
         },
-        (ChampionshipMemberRepository)
-            member -> {
-              persisted.add(member);
-              return Uni.createFrom().voidItem();
-            },
+        new ChampionshipMemberRepository() {
+          @Override
+          public Uni<Void> insert(ChampionshipMember member) {
+            persisted.add(member);
+            return Uni.createFrom().voidItem();
+          }
+
+          @Override
+          public Uni<Optional<ChampionshipMember>> findByChampionshipAndUser(
+              UUID championshipId, UUID userId) {
+            return Uni.createFrom().item(Optional.empty());
+          }
+
+          @Override
+          public Uni<Optional<ChampionshipMember>> findByChampionshipAndUserForUpdate(
+              UUID championshipId, UUID userId) {
+            return Uni.createFrom().item(Optional.empty());
+          }
+        },
         unitOfWork);
   }
 
@@ -124,6 +154,11 @@ class CreateChampionshipUseCaseTest {
         assertEquals(IDENTITY.issuer(), issuer);
         assertEquals(IDENTITY.subject(), subject);
         return Uni.createFrom().item(user);
+      }
+
+      @Override
+      public Uni<Optional<User>> findById(UUID id) {
+        return Uni.createFrom().item(user.filter(value -> value.id().equals(id)));
       }
 
       @Override

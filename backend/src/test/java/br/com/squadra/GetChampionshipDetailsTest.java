@@ -89,6 +89,11 @@ class GetChampionshipDetailsTest {
           }
 
           @Override
+          public Uni<Optional<User>> findById(java.util.UUID id) {
+            return Uni.createFrom().item(user.filter(value -> value.id().equals(id)));
+          }
+
+          @Override
           public Uni<Void> insert(User ignored) {
             throw new UnsupportedOperationException("details are read-only");
           }
