@@ -69,6 +69,11 @@ export function createAuth0Options(
         path: "/",
       },
     },
+    transactionCookie: {
+      secure: isProduction,
+      sameSite: "lax" as const,
+      path: "/",
+    },
   };
 }
 
