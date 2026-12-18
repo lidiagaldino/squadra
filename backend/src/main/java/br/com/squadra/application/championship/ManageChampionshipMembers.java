@@ -103,10 +103,6 @@ public class ManageChampionshipMembers {
       return Uni.createFrom().failure(new InvalidMembershipChangeException());
     }
     Set<MembershipPermission> desired = Set.copyOf(requestedPermissions);
-    if (desired.stream()
-        .anyMatch(permission -> permission != MembershipPermission.EDIT_CHAMPIONSHIP)) {
-      return Uni.createFrom().failure(new InvalidMembershipChangeException());
-    }
     return unitOfWork.withTransaction(() ->
         owner(championshipId, true)
             .flatMap(actor ->
@@ -131,16 +127,14 @@ public class ManageChampionshipMembers {
                                     members.advanceVersion(
                                         championshipId, memberUserId, occurredAt))
                                 .flatMap(updated ->
-                                    audit
-                                        .append(
-                                            ChampionshipMemberAuditEvents.permissionChanged(
-                                                championshipId,
-                                                actor.userId(),
-                                                memberUserId,
-                                                before,
-                                                desired,
-                                                normalizedJustification,
-                                                occurredAt))
+                                    appendPermissionAudit(
+                                            championshipId,
+                                            actor.userId(),
+                                            memberUserId,
+                                            before,
+                                            desired,
+                                            normalizedJustification,
+                                            occurredAt)
                                         .replaceWith(
                                             ChampionshipMemberSummary.from(updated, desired)));
                           });
@@ -248,6 +242,23 @@ public class ManageChampionshipMembers {
       throw new InvalidMembershipChangeException();
     }
     return normalized;
+  }
+
+  private Uni<Void> appendPermissionAudit(
+      UUID championshipId,
+      UUID actorUserId,
+      UUID memberUserId,
+      Set<MembershipPermission> before,
+      Set<MembershipPermission> after,
+      String justification,
+      java.time.Instant occurredAt) {
+    Uni<Void> result = Uni.createFrom().voidItem();
+    for (var event :
+        ChampionshipMemberAuditEvents.permissionChanged(
+            championshipId, actorUserId, memberUserId, before, after, justification, occurredAt)) {
+      result = result.chain(() -> audit.append(event));
+    }
+    return result;
   }
 
   private record Actor(UUID userId) {}

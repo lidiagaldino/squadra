@@ -117,7 +117,7 @@ class CollaborationFoundationTest {
   }
 
   @Test
-  void allowsCollaboratorAndOnlyTheApprovedChampionshipPermission() {
+  void allowsCollaboratorAndOnlyTheApprovedChampionshipScopedPermissions() {
     pool.preparedQuery(
             "INSERT INTO championship_members (championship_id,user_id,role,created_at) "
                 + "VALUES ($1,$2,'COLLABORATOR',$3)")
@@ -138,10 +138,22 @@ class CollaborationFoundationTest {
                     + "VALUES ($1,$2,'EDIT_CHAMPIONSHIP')")
             .execute(Tuple.of(championshipId, ownerId)),
         "23514");
+    pool.preparedQuery(
+            "INSERT INTO championship_member_permissions (championship_id,user_id,permission_code) "
+                + "VALUES ($1,$2,'MANAGE_CATEGORIES')")
+        .execute(Tuple.of(championshipId, collaboratorId))
+        .await()
+        .atMost(TIMEOUT);
+    pool.preparedQuery(
+            "INSERT INTO championship_member_permissions (championship_id,user_id,permission_code) "
+                + "VALUES ($1,$2,'MANAGE_TEAMS')")
+        .execute(Tuple.of(championshipId, collaboratorId))
+        .await()
+        .atMost(TIMEOUT);
     assertSqlState(
         pool.preparedQuery(
                 "INSERT INTO championship_member_permissions (championship_id,user_id,permission_code) "
-                    + "VALUES ($1,$2,'MANAGE_TEAMS')")
+                    + "VALUES ($1,$2,'MANAGE_COURTS')")
             .execute(Tuple.of(championshipId, collaboratorId)),
         "23514");
     assertSqlState(

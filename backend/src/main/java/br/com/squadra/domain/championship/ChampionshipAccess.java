@@ -25,11 +25,22 @@ public record ChampionshipAccess(
         || explicitPermissions.contains(MembershipPermission.EDIT_CHAMPIONSHIP);
   }
 
+  public boolean canManageCategories() {
+    return membershipRole == MembershipRole.OWNER
+        || explicitPermissions.contains(MembershipPermission.MANAGE_CATEGORIES);
+  }
+
+  public boolean canManageTeams() {
+    return membershipRole == MembershipRole.OWNER
+        || explicitPermissions.contains(MembershipPermission.MANAGE_TEAMS);
+  }
+
   public List<EffectiveChampionshipPermission> effectivePermissions() {
-    return canEditChampionship()
-        ? List.of(
-            EffectiveChampionshipPermission.READ_CHAMPIONSHIP,
-            EffectiveChampionshipPermission.EDIT_CHAMPIONSHIP)
-        : List.of(EffectiveChampionshipPermission.READ_CHAMPIONSHIP);
+    var effective = new java.util.ArrayList<EffectiveChampionshipPermission>();
+    effective.add(EffectiveChampionshipPermission.READ_CHAMPIONSHIP);
+    if (canEditChampionship()) effective.add(EffectiveChampionshipPermission.EDIT_CHAMPIONSHIP);
+    if (canManageCategories()) effective.add(EffectiveChampionshipPermission.MANAGE_CATEGORIES);
+    if (canManageTeams()) effective.add(EffectiveChampionshipPermission.MANAGE_TEAMS);
+    return List.copyOf(effective);
   }
 }
