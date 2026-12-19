@@ -9,8 +9,11 @@ import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.LockModeType;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @ApplicationScoped
@@ -66,7 +69,7 @@ public class PanacheCategoryRepository implements CategoryRepository {
           });
           return query.getResultList();
         })
-        .map(rows -> rows.stream().map(CategoryEntityMapper::toDomain).toList());
+        .flatMap(rows -> withTeamCounts(championshipId, rows));
   }
 
   @Override
@@ -94,7 +97,14 @@ public class PanacheCategoryRepository implements CategoryRepository {
           if (forUpdate) query.setLockMode(LockModeType.PESSIMISTIC_WRITE);
           return query.getSingleResultOrNull();
         })
-        .map(entity -> Optional.ofNullable(entity).map(CategoryEntityMapper::toDomain));
+        .flatMap(entity -> {
+          if (entity == null) return Uni.createFrom().item(Optional.empty());
+          return countTeams(championshipId, Set.of(categoryId))
+              .map(counts ->
+                  Optional.of(
+                      CategoryEntityMapper.toDomain(entity)
+                          .withTeamCount(counts.getOrDefault(categoryId, 0L))));
+        });
   }
 
   @Override
@@ -119,7 +129,10 @@ public class PanacheCategoryRepository implements CategoryRepository {
           entity.updatedAt = category.updatedAt();
           return entities
               .flush()
-              .map(ignored -> CategoryEntityMapper.toDomain(entity))
+              .chain(ignored -> countTeams(entity.championshipId, Set.of(entity.id)))
+              .map(counts ->
+                  CategoryEntityMapper.toDomain(entity)
+                      .withTeamCount(counts.getOrDefault(entity.id, 0L)))
               .onFailure()
               .transform(this::mapConstraintFailure);
         });
@@ -157,5 +170,36 @@ public class PanacheCategoryRepository implements CategoryRepository {
       return new CategoryFailure(CategoryFailure.Code.HAS_DEPENDENCIES);
     }
     return failure;
+  }
+
+  private Uni<List<Category>> withTeamCounts(UUID championshipId, List<CategoryEntity> entities) {
+    List<Category> categories = entities.stream().map(CategoryEntityMapper::toDomain).toList();
+    Set<UUID> categoryIds =
+        categories.stream().map(Category::id).collect(java.util.stream.Collectors.toSet());
+    return countTeams(championshipId, categoryIds)
+        .map(counts ->
+            categories.stream()
+                .map(category -> category.withTeamCount(counts.getOrDefault(category.id(), 0L)))
+                .toList());
+  }
+
+  private Uni<Map<UUID, Long>> countTeams(UUID championshipId, Set<UUID> categoryIds) {
+    if (categoryIds.isEmpty()) return Uni.createFrom().item(Map.of());
+    return Panache.getSession()
+        .chain(session ->
+            session
+                .createQuery(
+                    "select t.categoryId, count(t.id) from TeamEntity t "
+                        + "where t.championshipId = :championshipId "
+                        + "and t.categoryId in :categoryIds group by t.categoryId",
+                    Object[].class)
+                .setParameter("championshipId", championshipId)
+                .setParameter("categoryIds", categoryIds)
+                .getResultList())
+        .map(rows -> {
+          Map<UUID, Long> counts = new HashMap<>();
+          rows.forEach(row -> counts.put((UUID) row[0], ((Number) row[1]).longValue()));
+          return Map.copyOf(counts);
+        });
   }
 }

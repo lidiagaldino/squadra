@@ -18,7 +18,7 @@ public record CategoryResponse(
         category.id(),
         category.championshipId(),
         category.name(),
-        0,
+        category.teamCount(),
         category.createdAt(),
         category.updatedAt(),
         category.version());

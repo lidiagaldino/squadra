@@ -13,7 +13,7 @@ public final class BusinessAuditEventEntityMapper {
     entity.id = event.id();
     entity.championshipId = event.championshipId();
     entity.actorUserId = event.actorUserId();
-    entity.resourceType = "CATEGORY";
+    entity.resourceType = event.resourceType();
     entity.resourceId = event.resourceId();
     entity.action = event.action().name();
     Map<String, Object> beforeAfter = new LinkedHashMap<>();

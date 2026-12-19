@@ -23,13 +23,35 @@ public record BusinessAuditEvent(
     Objects.requireNonNull(action, "action is required");
     Objects.requireNonNull(occurredAt, "occurredAt is required");
     if ((nameBefore == null && nameAfter == null)
-        || (action == BusinessAuditAction.CATEGORY_CREATED && nameBefore != null)
-        || (action == BusinessAuditAction.CATEGORY_DELETED && nameAfter != null)
-        || (action == BusinessAuditAction.CATEGORY_UPDATED
+        || (isCreated(action) && nameBefore != null)
+        || (isDeleted(action) && nameAfter != null)
+        || (isUpdated(action)
             && (nameBefore == null || nameAfter == null || nameBefore.equals(nameAfter)))) {
       throw new IllegalArgumentException("business audit event must describe an effective change");
     }
     justification = normalizeJustification(justification);
+  }
+
+  public String resourceType() {
+    return switch (action) {
+      case CATEGORY_CREATED, CATEGORY_UPDATED, CATEGORY_DELETED -> "CATEGORY";
+      case TEAM_CREATED, TEAM_UPDATED, TEAM_DELETED -> "TEAM";
+    };
+  }
+
+  private static boolean isCreated(BusinessAuditAction action) {
+    return action == BusinessAuditAction.CATEGORY_CREATED
+        || action == BusinessAuditAction.TEAM_CREATED;
+  }
+
+  private static boolean isUpdated(BusinessAuditAction action) {
+    return action == BusinessAuditAction.CATEGORY_UPDATED
+        || action == BusinessAuditAction.TEAM_UPDATED;
+  }
+
+  private static boolean isDeleted(BusinessAuditAction action) {
+    return action == BusinessAuditAction.CATEGORY_DELETED
+        || action == BusinessAuditAction.TEAM_DELETED;
   }
 
   private static String normalizeJustification(String value) {

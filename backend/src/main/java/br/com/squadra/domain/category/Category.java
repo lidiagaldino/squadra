@@ -12,7 +12,19 @@ public record Category(
     String canonicalName,
     Instant createdAt,
     Instant updatedAt,
-    long version) {
+    long version,
+    long teamCount) {
+
+  public Category(
+      UUID id,
+      UUID championshipId,
+      String name,
+      String canonicalName,
+      Instant createdAt,
+      Instant updatedAt,
+      long version) {
+    this(id, championshipId, name, canonicalName, createdAt, updatedAt, version, 0);
+  }
 
   public Category {
     Objects.requireNonNull(id, "id is required");
@@ -31,6 +43,7 @@ public record Category(
     if (version < 0) {
       throw new IllegalArgumentException("version cannot be negative");
     }
+    if (teamCount < 0) throw new IllegalArgumentException("teamCount cannot be negative");
   }
 
   public static Category create(UUID id, UUID championshipId, String rawName, Instant now) {
@@ -43,12 +56,24 @@ public record Category(
     String normalized = normalizeName(rawName);
     validateName(normalized);
     return new Category(
-        id, championshipId, normalized, canonicalName(normalized), createdAt, now, version);
+        id,
+        championshipId,
+        normalized,
+        canonicalName(normalized),
+        createdAt,
+        now,
+        version,
+        teamCount);
   }
 
   public Category withVersion(long updatedVersion) {
     return new Category(
-        id, championshipId, name, canonicalName, createdAt, updatedAt, updatedVersion);
+        id, championshipId, name, canonicalName, createdAt, updatedAt, updatedVersion, teamCount);
+  }
+
+  public Category withTeamCount(long updatedTeamCount) {
+    return new Category(
+        id, championshipId, name, canonicalName, createdAt, updatedAt, version, updatedTeamCount);
   }
 
   public static String normalizeName(String rawName) {
