@@ -641,10 +641,10 @@ test("category administration uses championship permissions and real backend dat
   await expect(
     page.getByText("Categoria atualizada.", { exact: true }),
   ).toBeVisible();
-  const currentVersion = await page
-    .locator('input[name="version"]')
-    .inputValue();
-  expect(Number(currentVersion)).toBeGreaterThan(Number(staleVersion));
+  const currentVersionInput = page.locator('input[name="version"]');
+  await expect
+    .poll(async () => Number(await currentVersionInput.inputValue()))
+    .toBeGreaterThan(Number(staleVersion));
   await expect(stalePage.locator('input[name="version"]')).toHaveValue(
     staleVersion,
   );

@@ -47,6 +47,7 @@ export function CategoryForm({
     } else if (state.kind === "invalid" || state.kind === "error") {
       setName(state.values.name);
       setJustification(state.values.justification);
+      setVersion(state.values.version);
     }
   }, [state]);
 
@@ -60,6 +61,8 @@ export function CategoryForm({
     : !isNoOp
       ? "Informe uma justificativa."
       : null;
+  const submittedVersion =
+    state.kind === "saved" ? state.category.version : version;
   const canSubmit = !nameError && !justificationError && Boolean(name.trim());
 
   function acceptCurrentVersion() {
@@ -157,7 +160,7 @@ export function CategoryForm({
         action={formAction}
         className="space-y-5 rounded-lg border border-border bg-surface-container-lowest p-4 sm:p-6"
       >
-        <input name="version" type="hidden" value={version} />
+        <input name="version" type="hidden" value={submittedVersion} />
         {editing ? (
           <input name="originalName" type="hidden" value={baseName} />
         ) : null}

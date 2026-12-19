@@ -181,25 +181,11 @@ export async function updateCategoryAction(
       values.name,
       values.justification,
     );
-    // Hibernate increments @Version at transaction flush/commit, after the
-    // application response value is mapped. Read the committed resource so
-    // the next edit uses its authoritative version.
-    const committedCategory = await fetchChampionshipCategory(
-      championshipId,
-      categoryId,
-    )
-      .then((current) => current.category)
-      .catch(() => null);
     revalidatePath(`/championships/${championshipId}/categories`);
-    revalidatePath(
-      `/championships/${championshipId}/categories/${categoryId}/edit`,
-    );
     return {
       kind: "saved",
-      message: committedCategory
-        ? "Categoria atualizada."
-        : "Categoria atualizada. Recarregue os dados antes de editar novamente.",
-      category: committedCategory ?? result.category,
+      message: "Categoria atualizada.",
+      category: result.category,
     };
   } catch (error) {
     if (isStaleVersion(error)) {

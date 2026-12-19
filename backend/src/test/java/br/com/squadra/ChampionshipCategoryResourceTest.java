@@ -75,33 +75,47 @@ class ChampionshipCategoryResourceTest {
     assertProblem(
         update(owner.token(), championship, category, "\"8\"", Map.of("name", "New")), 412);
 
-    update(
-            owner.token(),
-            championship,
-            category,
-            "\"0\"",
-            Map.of("name", "  Adulto   Feminino  ", "justification", "Ajuste de capitalização"))
-        .then()
-        .statusCode(200)
-        .header("ETag", "\"1\"")
-        .body("name", org.hamcrest.Matchers.equalTo("Adulto Feminino"));
+    Response firstUpdate =
+        update(
+                owner.token(),
+                championship,
+                category,
+                "\"0\"",
+                Map.of("name", "  Adulto   Feminino  ", "justification", "Ajuste de capitalização"))
+            .then()
+            .statusCode(200)
+            .header("ETag", "\"1\"")
+            .body("name", org.hamcrest.Matchers.equalTo("Adulto Feminino"))
+            .body("version", org.hamcrest.Matchers.equalTo(1))
+            .extract()
+            .response();
     assertEquals(1L, businessAuditCount(championship, "CATEGORY_UPDATED"));
 
-    update(owner.token(), championship, category, "\"1\"", Map.of("name", " Adulto\tFeminino "))
-        .then()
-        .statusCode(200)
-        .header("ETag", "\"1\"");
+    Response noOpUpdate =
+        update(
+                owner.token(),
+                championship,
+                category,
+                firstUpdate.getHeader("ETag"),
+                Map.of("name", " Adulto\tFeminino "))
+            .then()
+            .statusCode(200)
+            .header("ETag", "\"1\"")
+            .body("version", org.hamcrest.Matchers.equalTo(1))
+            .extract()
+            .response();
     assertEquals(1L, businessAuditCount(championship, "CATEGORY_UPDATED"));
 
     update(
             manager.token(),
             championship,
             category,
-            "\"1\"",
+            noOpUpdate.getHeader("ETag"),
             Map.of("name", "Adulto Feminino II", "justification", " Ajuste aprovado "))
         .then()
         .statusCode(200)
-        .header("ETag", "\"2\"");
+        .header("ETag", "\"2\"")
+        .body("version", org.hamcrest.Matchers.equalTo(2));
     assertEquals(
         1L,
         count(

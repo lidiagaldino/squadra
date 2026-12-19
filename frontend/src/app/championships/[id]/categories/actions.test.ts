@@ -126,12 +126,10 @@ describe("category server actions", () => {
       "Sub-15",
       "",
     );
-    expect(fetchMock).toHaveBeenCalledWith(championshipId, categoryId);
   });
 
-  it("uses the committed version after a successful update response", async () => {
-    updateMock.mockResolvedValue({ category, etag: '"5"' });
-    fetchMock.mockResolvedValue({
+  it("uses the committed version returned by a successful update", async () => {
+    updateMock.mockResolvedValue({
       category: { ...category, name: "Sub-16", version: 6 },
       etag: '"6"',
     });
@@ -150,6 +148,7 @@ describe("category server actions", () => {
       kind: "saved",
       category: { name: "Sub-16", version: 6 },
     });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("requires a reason for effective updates and exposes stale data for explicit review", async () => {
