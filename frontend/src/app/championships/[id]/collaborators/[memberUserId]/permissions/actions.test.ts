@@ -64,10 +64,12 @@ describe("collaborator permission server action", () => {
 
   it("recovers a stale version by returning current data while preserving entered values", async () => {
     const justification = "Verificar se a edição ainda é necessária";
+    fetchMemberMock
+      .mockResolvedValueOnce({ member: { ...member, version: 4 }, etag: '"4"' })
+      .mockResolvedValueOnce({ member, etag: '"5"' });
     replacePermissionsMock.mockRejectedValue(
       new ChampionshipApiError("stale-version"),
     );
-    fetchMemberMock.mockResolvedValue({ member, etag: '"5"' });
 
     const state = await updateCollaboratorPermissionsAction(
       championshipId,
@@ -80,7 +82,11 @@ describe("collaborator permission server action", () => {
       kind: "conflict",
       version: 4,
       currentMember: member,
-      values: { editChampionship: true, justification },
+      values: {
+        editChampionship: true,
+        manageCategories: false,
+        justification,
+      },
     });
     expect(fetchMemberMock).toHaveBeenCalledWith(championshipId, memberId);
   });
@@ -99,6 +105,10 @@ describe("collaborator permission server action", () => {
       member: editableMember,
       etag: '"6"',
     });
+    fetchMemberMock.mockResolvedValue({
+      member: { ...member, version: 5 },
+      etag: '"5"',
+    });
     const { revalidatePath } = await import("next/cache");
     vi.mocked(revalidatePath).mockClear();
 
@@ -109,6 +119,7 @@ describe("collaborator permission server action", () => {
       form({
         version: "5",
         editChampionship: "on",
+        manageCategories: "on",
         justification: "Apoio na atualização dos dados",
       }),
     );
@@ -122,7 +133,7 @@ describe("collaborator permission server action", () => {
       championshipId,
       memberId,
       5,
-      ["EDIT_CHAMPIONSHIP"],
+      ["EDIT_CHAMPIONSHIP", "MANAGE_CATEGORIES"],
       "Apoio na atualização dos dados",
     );
     expect(revalidatePath).toHaveBeenCalledWith(
@@ -138,6 +149,10 @@ describe("collaborator permission server action", () => {
 
   it("revokes editing by sending an empty permission set", async () => {
     replacePermissionsMock.mockResolvedValue({ member, etag: '"5"' });
+    fetchMemberMock.mockResolvedValue({
+      member: { ...member, version: 4 },
+      etag: '"4"',
+    });
 
     const state = await updateCollaboratorPermissionsAction(
       championshipId,
@@ -160,7 +175,7 @@ describe("collaborator permission server action", () => {
   });
 
   it("sanitizes denied updates and preserves a null stale lookup", async () => {
-    replacePermissionsMock.mockRejectedValueOnce(
+    fetchMemberMock.mockRejectedValueOnce(
       new ChampionshipApiError("forbidden"),
     );
     const denied = await updateCollaboratorPermissionsAction(
@@ -174,10 +189,12 @@ describe("collaborator permission server action", () => {
       message: "Somente a proprietária pode alterar permissões.",
     });
 
+    fetchMemberMock
+      .mockResolvedValueOnce({ member: { ...member, version: 4 }, etag: '"4"' })
+      .mockRejectedValueOnce(new Error("read unavailable"));
     replacePermissionsMock.mockRejectedValueOnce(
       new ChampionshipApiError("stale-version"),
     );
-    fetchMemberMock.mockRejectedValueOnce(new Error("read unavailable"));
     const stale = await updateCollaboratorPermissionsAction(
       championshipId,
       memberId,
@@ -201,5 +218,38 @@ describe("collaborator permission server action", () => {
     await expect(
       refreshCollaboratorPermissionsAction(championshipId, memberId),
     ).resolves.toBeNull();
+  });
+
+  it("preserves an existing MANAGE_TEAMS grant without exposing it as an editable field", async () => {
+    const teamManager = {
+      ...member,
+      permissions: ["MANAGE_TEAMS"] as ["MANAGE_TEAMS"],
+      effectivePermissions: ["READ_CHAMPIONSHIP", "MANAGE_TEAMS"] as [
+        "READ_CHAMPIONSHIP",
+        "MANAGE_TEAMS",
+      ],
+    };
+    fetchMemberMock.mockResolvedValue({ member: teamManager, etag: '"5"' });
+    replacePermissionsMock.mockResolvedValue({
+      member: teamManager,
+      etag: '"6"',
+    });
+    await updateCollaboratorPermissionsAction(
+      championshipId,
+      memberId,
+      { kind: "idle", version: 5 },
+      form({
+        version: "5",
+        manageCategories: "on",
+        justification: "Apoio na gestão de categorias",
+      }),
+    );
+    expect(replacePermissionsMock).toHaveBeenCalledWith(
+      championshipId,
+      memberId,
+      5,
+      ["MANAGE_CATEGORIES", "MANAGE_TEAMS"],
+      "Apoio na gestão de categorias",
+    );
   });
 });

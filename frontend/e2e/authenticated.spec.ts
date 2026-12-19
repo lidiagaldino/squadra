@@ -136,6 +136,7 @@ async function registerOrganizer(page: Page, email: string, password: string) {
 }
 
 async function openAccountAndReadIdentifier(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 900 });
   const details = page.locator(
     width < 1024 ? "header details.user-menu" : "aside details.user-menu",
   );
@@ -482,6 +483,336 @@ test("authenticated championship lifecycle, authorization, isolation and conflic
   await expect(page).toHaveURL(/\/login$/);
 });
 
+test("category administration uses championship permissions and real backend data", async ({
+  browser,
+  page,
+}, testInfo) => {
+  const ownerEmail = `i033-owner-${Date.now()}@squadra.test`;
+  const ownerPassword = "SquadraE2e!2026CategoryOwner";
+  const recipientEmail = `i033-recipient-${Date.now()}@squadra.test`;
+  const recipientPassword = "SquadraE2e!2026CategoryRecipient";
+  const ownerDirectBackendRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).port === "8081") {
+      ownerDirectBackendRequests.push(request.url());
+    }
+  });
+
+  await registerOrganizer(page, ownerEmail, ownerPassword);
+  const { details: ownerMenu, identifier: ownerUserId } =
+    await openAccountAndReadIdentifier(page, 1440);
+  await ownerMenu.locator("summary").click();
+  await page.goto("/championships/new");
+  const championshipName = `I03.3 Categories ${Date.now()}`;
+  await page.getByLabel("Nome do campeonato *").fill(championshipName);
+  await page.getByRole("button", { name: "Criar campeonato" }).click();
+  const detailLink = page.getByRole("link", {
+    name: "Ver detalhes do campeonato",
+  });
+  const detailPath = await detailLink.getAttribute("href");
+  expect(detailPath).toMatch(/^\/championships\/[0-9a-f-]{36}$/i);
+  const categoriesPath = `${detailPath}/categories`;
+
+  await page.goto(categoriesPath);
+  await expect(
+    page.getByRole("heading", {
+      name: "Este campeonato ainda não tem categorias",
+    }),
+  ).toBeVisible();
+  await checkA11y(page, "I03.3 empty categories state");
+  await page.getByRole("link", { name: "Criar categoria" }).click();
+  const name = page.getByLabel("Nome da categoria");
+  const reason = page.getByLabel("Justificativa *");
+  await name.fill("x");
+  await expect(
+    page.getByText("O nome deve ter de 2 a 60 caracteres após a normalização."),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Criar categoria" }),
+  ).toBeDisabled();
+  await name.fill("  Sub   15  ");
+  await reason.fill("Criar categorias para o campeonato");
+  await checkA11y(page, "I03.3 category create form");
+  const createCategoryButton = page.getByRole("button", {
+    name: "Criar categoria",
+  });
+  await mkdir(join(testInfo.outputDir, "i03.3"), { recursive: true });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page, width);
+    await page.screenshot({
+      path: join(testInfo.outputDir, "i03.3", `category-create-${width}.png`),
+      fullPage: true,
+    });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  let releaseCategoryCreate: (() => void) | undefined;
+  let confirmCategoryCreateIntercept: (() => void) | undefined;
+  const categoryCreateIntercepted = new Promise<void>((resolve) => {
+    confirmCategoryCreateIntercept = resolve;
+  });
+  const holdCategoryCreate = new Promise<void>((resolve) => {
+    releaseCategoryCreate = resolve;
+  });
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname.endsWith("/categories/new")
+    ) {
+      confirmCategoryCreateIntercept?.();
+      await holdCategoryCreate;
+    }
+    await route.continue();
+  });
+  await tabUntilFocused(page, reason);
+  await tabUntilFocused(page, createCategoryButton);
+  await page.keyboard.press("Enter");
+  await categoryCreateIntercepted;
+  await expect(page.getByRole("button", { name: "Salvando…" })).toBeDisabled();
+  releaseCategoryCreate?.();
+  await expect(
+    page.getByText("Categoria criada.", { exact: true }),
+  ).toBeVisible();
+  await page.unrouteAll({ behavior: "wait" });
+  await page.getByRole("link", { name: "Ver categorias" }).click();
+  await expect(page.getByRole("heading", { name: "Sub 15" })).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "Lista de categorias" })
+      .getByText("0 equipes", { exact: true })
+      .first(),
+  ).toBeVisible();
+
+  await mkdir(join(testInfo.outputDir, "i03.3"), { recursive: true });
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page, width);
+    await page.screenshot({
+      path: join(testInfo.outputDir, "i03.3", `categories-owner-${width}.png`),
+      fullPage: true,
+    });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await checkA11y(page, "I03.3 populated categories desktop");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await checkA11y(page, "I03.3 populated categories mobile");
+  const search = page.getByRole("searchbox", { name: "Buscar categorias" });
+  await tabUntilFocused(page, search);
+  await search.fill("sub");
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(page).toHaveURL(/\?q=sub$/i);
+  await expect(page.getByRole("heading", { name: "Sub 15" })).toBeVisible();
+  await search.fill("😀".repeat(101));
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(
+    page.getByText("A busca deve ter de 1 a 100 caracteres.", { exact: true }),
+  ).toBeVisible();
+
+  await page.goto(categoriesPath);
+  await page.getByRole("link", { name: "Nova categoria" }).click();
+  await page.getByLabel("Nome da categoria").fill("Sub 15");
+  await page.getByLabel("Justificativa *").fill("Verificar unicidade");
+  await page.getByRole("button", { name: "Criar categoria" }).click();
+  await expect(
+    page.getByText("Já existe uma categoria com esse nome neste campeonato.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Nome da categoria")).toHaveValue("Sub 15");
+
+  await page.goto(categoriesPath);
+  const categoryRow = page.locator("li").filter({ hasText: "Sub 15" });
+  await categoryRow.getByRole("link", { name: "Editar" }).click();
+  await expect(page).toHaveURL(/\/categories\/[0-9a-f-]{36}\/edit$/i);
+  const editPath = page.url();
+  const staleContext = await browser.newContext();
+  await staleContext.addCookies(await page.context().cookies());
+  const stalePage = await staleContext.newPage();
+  await stalePage.goto(editPath);
+  await expect(stalePage.getByLabel("Nome da categoria")).toHaveValue("Sub 15");
+  const staleVersion = await stalePage
+    .locator('input[name="version"]')
+    .inputValue();
+  await checkA11y(page, "I03.3 category edit form");
+  await page.getByLabel("Nome da categoria").fill("Sub 15 Atualizada");
+  await page.getByLabel(/Justificativa/).fill("Atualizar nome");
+  await page.getByRole("button", { name: "Salvar categoria" }).click();
+  await expect(
+    page.getByText("Categoria atualizada.", { exact: true }),
+  ).toBeVisible();
+  const currentVersion = await page
+    .locator('input[name="version"]')
+    .inputValue();
+  expect(Number(currentVersion)).toBeGreaterThan(Number(staleVersion));
+  await expect(stalePage.locator('input[name="version"]')).toHaveValue(
+    staleVersion,
+  );
+  await stalePage.getByLabel("Nome da categoria").fill("Sub 15 Sobrescrita");
+  await stalePage
+    .getByLabel(/Justificativa/)
+    .fill("Rever alteração concorrente");
+  await stalePage.getByRole("button", { name: "Salvar categoria" }).click();
+  await expect(
+    stalePage.getByText(/A categoria foi alterada por outra pessoa/),
+  ).toBeVisible();
+  await expect(
+    stalePage.getByRole("button", {
+      name: "Manter minha edição e usar a versão atual",
+    }),
+  ).toBeVisible();
+  await stalePage
+    .getByRole("button", { name: "Manter minha edição e usar a versão atual" })
+    .click();
+  await expect(
+    stalePage.getByText(/Nada foi reenviado automaticamente/),
+  ).toBeVisible();
+  await stalePage.getByRole("button", { name: "Salvar categoria" }).click();
+  await expect(
+    stalePage.getByText("Categoria atualizada.", { exact: true }),
+  ).toBeVisible();
+  await staleContext.close();
+
+  await page.goto(categoriesPath);
+  await page.getByRole("button", { name: "Remover" }).click();
+  const removalDialog = page.getByRole("dialog", {
+    name: "Remover categoria?",
+  });
+  await expect(removalDialog).toBeVisible();
+  await checkA11y(page, "I03.3 category removal dialog");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expectNoHorizontalOverflow(page, 360);
+  await page.screenshot({
+    path: join(testInfo.outputDir, "i03.3", "category-removal-360.png"),
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.screenshot({
+    path: join(testInfo.outputDir, "i03.3", "category-removal-1440.png"),
+    fullPage: true,
+  });
+  await removalDialog
+    .getByLabel("Justificativa *")
+    .fill("Encerrar categoria sem dependências");
+  const confirmRemoval = removalDialog.getByRole("button", {
+    name: "Confirmar remoção",
+  });
+  await tabUntilFocused(page, confirmRemoval);
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByText("Sub 15 Sobrescrita", { exact: true }),
+  ).toHaveCount(0);
+
+  const recipientContext = await browser.newContext();
+  const recipientPage = await recipientContext.newPage();
+  const recipientDirectBackendRequests: string[] = [];
+  recipientPage.on("request", (request) => {
+    if (new URL(request.url()).port === "8081") {
+      recipientDirectBackendRequests.push(request.url());
+    }
+  });
+  await registerOrganizer(recipientPage, recipientEmail, recipientPassword);
+  const { details: recipientMenu, identifier: recipientUserId } =
+    await openAccountAndReadIdentifier(recipientPage, 390);
+  await recipientMenu.locator("summary").click();
+  await page.goto(`${detailPath}/collaborators/invite`);
+  await page.getByLabel("Identificador Squadra *").fill(recipientUserId);
+  await page.getByRole("button", { name: "Enviar convite" }).click();
+  await expect(
+    page.getByText("Convite enviado", { exact: true }),
+  ).toBeVisible();
+
+  await recipientPage.goto("/dashboard");
+  await expect(recipientPage.getByText(championshipName)).toBeVisible();
+  await recipientPage.getByRole("link", { name: "Ver convite" }).click();
+  await recipientPage.getByRole("button", { name: "Aceitar convite" }).click();
+  await recipientPage.getByRole("link", { name: "Acessar campeonato" }).click();
+  await recipientPage.getByRole("link", { name: "Categorias" }).click();
+  await expect(
+    recipientPage.getByRole("heading", {
+      name: "Este campeonato ainda não tem categorias",
+    }),
+  ).toBeVisible();
+  await expect(
+    recipientPage.getByRole("link", { name: "Nova categoria" }),
+  ).toHaveCount(0);
+  await recipientPage.goto(`${categoriesPath}/new`);
+  await expect(
+    recipientPage.getByText("Acesso somente para leitura", { exact: true }),
+  ).toBeVisible();
+
+  await page.goto(`${detailPath}/collaborators`);
+  const recipientCard = page
+    .locator('[data-slot="card"]')
+    .filter({ hasText: recipientUserId });
+  await recipientCard.getByRole("link", { name: "Editar permissões" }).click();
+  await page.getByRole("checkbox", { name: /Gerenciar categorias/ }).check();
+  await page
+    .getByLabel("Justificativa *")
+    .fill("Colaboração na gestão de categorias");
+  await page.getByRole("button", { name: "Salvar alterações" }).click();
+  await checkA11y(page, "I03.3 category permission editor");
+  await expect(
+    page.getByText("Permissões atualizadas.", { exact: true }),
+  ).toBeVisible();
+  await mkdir(join(testInfo.outputDir, "i03.3"), { recursive: true });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page, width);
+    await page.screenshot({
+      path: join(
+        testInfo.outputDir,
+        "i03.3",
+        `category-permission-${width}.png`,
+      ),
+      fullPage: true,
+    });
+  }
+
+  await recipientPage.goto(categoriesPath);
+  await expect(
+    recipientPage.getByRole("link", { name: "Nova categoria" }),
+  ).toBeVisible();
+  await recipientPage.getByRole("link", { name: "Nova categoria" }).click();
+  await recipientPage.getByLabel("Nome da categoria").fill("Sub 13");
+  await recipientPage
+    .getByLabel("Justificativa *")
+    .fill("Cadastro pela colaboradora autorizada");
+  await recipientPage.getByRole("button", { name: "Criar categoria" }).click();
+  await expect(
+    recipientPage.getByText("Categoria criada.", { exact: true }),
+  ).toBeVisible();
+  await page.goto(`${detailPath}/collaborators/${recipientUserId}/permissions`);
+  await page.getByRole("checkbox", { name: /Gerenciar categorias/ }).uncheck();
+  await page
+    .getByLabel("Justificativa *")
+    .fill("Revogar acesso à gestão de categorias");
+  await page.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect(
+    page.getByText("Permissões atualizadas.", { exact: true }),
+  ).toBeVisible();
+  await recipientPage.goto(`${categoriesPath}/new`);
+  await expect(
+    recipientPage.getByText("Acesso somente para leitura", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    recipientPage.getByRole("button", { name: "Criar categoria" }),
+  ).toHaveCount(0);
+
+  const outsiderContext = await browser.newContext();
+  const outsiderPage = await outsiderContext.newPage();
+  await login(outsiderPage, organizerB);
+  await outsiderPage.goto(categoriesPath);
+  await expect(
+    outsiderPage.getByRole("heading", { name: "Esta página não existe" }),
+  ).toBeVisible();
+  await outsiderContext.close();
+  await expect(ownerUserId).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(ownerDirectBackendRequests).toEqual([]);
+  expect(recipientDirectBackendRequests).toEqual([]);
+  await recipientContext.close();
+});
+
 test("recipient accepts a read-only invitation and cannot cross championship boundaries", async ({
   browser,
   page,
@@ -547,7 +878,13 @@ test("recipient accepts a read-only invitation and cannot cross championship bou
   }
 
   await recipientPage.setViewportSize({ width: 1440, height: 900 });
-  await recipientPage.getByRole("link", { name: "Ver convite" }).click();
+  await recipientPage
+    .locator('[data-slot="card"]')
+    .filter({ hasText: championshipName })
+    .filter({ hasText: "Pendente" })
+    .getByRole("link", { name: "Ver convite" })
+    .click();
+  await expect(recipientPage).toHaveURL(`/invitations/${invitationId}`);
   await expect(
     recipientPage.getByRole("heading", { name: championshipName }),
   ).toBeVisible();
@@ -697,6 +1034,7 @@ test("owner administers collaborator access through the approved interfaces", as
   });
   const detailPath = await detailsLink.getAttribute("href");
   expect(detailPath).toMatch(/^\/championships\/[0-9a-f-]{36}$/i);
+  const championshipId = (detailPath as string).split("/").at(-1) as string;
   const collaboratorsPath = `${detailPath}/collaborators`;
   await page.goto(`${detailPath}/edit`);
   await expect(
@@ -774,6 +1112,9 @@ test("owner administers collaborator access through the approved interfaces", as
     page.getByRole("status").filter({ hasText: "Convite enviado" }),
   ).toContainText("Convite enviado");
   await page.getByRole("link", { name: "Ver convites enviados" }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`/championships/${championshipId}/collaborators/invitations$`),
+  );
 
   await page.goto(`${collaboratorsPath}/invite`);
   await page.getByLabel("Identificador Squadra *").fill(unrelatedId);
@@ -782,6 +1123,7 @@ test("owner administers collaborator access through the approved interfaces", as
     page.getByRole("status").filter({ hasText: "Convite enviado" }),
   ).toContainText("Convite enviado");
   await page.goto(`${collaboratorsPath}/invitations`);
+  await expect(page).toHaveURL(`${collaboratorsPath}/invitations`);
   await checkA11y(page, "sent invitations management");
   const unrelatedInvitation = page
     .locator('[data-slot="card"]')
@@ -799,11 +1141,19 @@ test("owner administers collaborator access through the approved interfaces", as
     .getByRole("button", { name: "Cancelar convite" })
     .click();
   await expect(
+    page.getByRole("status").filter({ hasText: "Convite cancelado." }),
+  ).toContainText("Convite cancelado.");
+  await expect(
     unrelatedInvitation.getByText("Cancelado", { exact: true }),
   ).toBeVisible();
   await unrelatedInvitation
     .getByRole("button", { name: "Renovar convite" })
     .click();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "Um novo convite foi enviado." }),
+  ).toContainText("Um novo convite foi enviado.");
   const renewedInvitation = page
     .locator('[data-slot="card"]')
     .filter({ hasText: unrelatedId })
@@ -823,7 +1173,16 @@ test("owner administers collaborator access through the approved interfaces", as
       fullPage: true,
     });
   }
-  await unrelatedPage.getByRole("link", { name: "Ver convite" }).click();
+  await unrelatedPage
+    .locator('[data-slot="card"]')
+    .filter({ hasText: championshipName })
+    .filter({ hasText: "Pendente" })
+    .getByRole("link", { name: "Ver convite" })
+    .click();
+  await expect(unrelatedPage).toHaveURL(/\/invitations\/[0-9a-f-]{36}$/i);
+  await expect(
+    unrelatedPage.getByRole("heading", { name: championshipName }),
+  ).toBeVisible();
   await checkA11y(unrelatedPage, "invitation details before decline");
   await unrelatedPage.getByRole("button", { name: "Recusar convite" }).click();
   await expect(
@@ -834,7 +1193,16 @@ test("owner administers collaborator access through the approved interfaces", as
   await expect(
     recipientPage.getByRole("heading", { name: championshipName }).first(),
   ).toBeVisible();
-  await recipientPage.getByRole("link", { name: "Ver convite" }).click();
+  await recipientPage
+    .locator('[data-slot="card"]')
+    .filter({ hasText: championshipName })
+    .filter({ hasText: "Pendente" })
+    .getByRole("link", { name: "Ver convite" })
+    .click();
+  await expect(recipientPage).toHaveURL(/\/invitations\/[0-9a-f-]{36}$/i);
+  await expect(
+    recipientPage.getByRole("heading", { name: championshipName }),
+  ).toBeVisible();
   const invitationPath = recipientPage.url();
   await checkA11y(recipientPage, "recipient invitation before acceptance");
   await recipientPage.getByRole("button", { name: "Aceitar convite" }).click();
@@ -843,6 +1211,9 @@ test("owner administers collaborator access through the approved interfaces", as
   });
   await expect(acceptedAccessLink).toBeVisible();
   await acceptedAccessLink.click();
+  await expect(recipientPage).toHaveURL(
+    new RegExp(`/championships/${championshipId}$`),
+  );
   await expect(
     recipientPage.getByRole("heading", { name: championshipName }),
   ).toBeVisible();
@@ -1017,12 +1388,10 @@ test("owner administers collaborator access through the approved interfaces", as
   ).toBeVisible();
   await recipientPage.goto(invitationPath);
   await expect(
-    recipientPage.getByText("Convite aceito", { exact: true }).first(),
+    recipientPage.getByText("Aceito", { exact: true }),
   ).toBeVisible();
-  await expect(
-    recipientPage.getByRole("link", { name: "Acessar campeonato" }),
-  ).toHaveCount(0);
-  await recipientPage.goto(detailPath as string);
+  await recipientPage.getByRole("link", { name: "Acessar campeonato" }).click();
+  await expect(recipientPage).toHaveURL(detailPath as string);
   await expect(
     recipientPage.getByRole("heading", { name: "Esta página não existe" }),
   ).toBeVisible();

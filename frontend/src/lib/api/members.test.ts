@@ -145,6 +145,32 @@ describe("server-only championship member API", () => {
     });
   });
 
+  it("accepts category grants returned by the backend and sends them in full replacement", async () => {
+    const categoryManager = {
+      ...member,
+      permissions: ["MANAGE_CATEGORIES"],
+      effectivePermissions: ["READ_CHAMPIONSHIP", "MANAGE_CATEGORIES"],
+      version: 1,
+    };
+    authorizedFetchMock.mockResolvedValue(
+      response(categoryManager, { ETag: '"1"' }),
+    );
+    const result = await replaceChampionshipMemberPermissions(
+      championshipId,
+      memberId,
+      0,
+      ["MANAGE_CATEGORIES", "MANAGE_TEAMS"],
+      "Responsabilidade por categorias",
+    );
+    expect(result.member.permissions).toEqual(["MANAGE_CATEGORIES"]);
+    expect(authorizedFetchMock.mock.calls[0]?.[1]).toMatchObject({
+      body: JSON.stringify({
+        permissions: ["MANAGE_CATEGORIES", "MANAGE_TEAMS"],
+        justification: "Responsabilidade por categorias",
+      }),
+    });
+  });
+
   it("creates and lists invitations and cancels through the approved contracts", async () => {
     authorizedFetchMock
       .mockResolvedValueOnce(response(invitation))

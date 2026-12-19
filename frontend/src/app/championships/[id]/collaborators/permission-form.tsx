@@ -1,6 +1,13 @@
 "use client";
 
-import { ArrowLeft, CircleAlert, CircleCheck, Eye, Pencil } from "lucide-react";
+import {
+  ArrowLeft,
+  CircleAlert,
+  CircleCheck,
+  Eye,
+  Pencil,
+  Tag,
+} from "lucide-react";
 import Link from "next/link";
 import { useActionState, useEffect, useState } from "react";
 import type { ChampionshipMember } from "@/lib/api/member-types";
@@ -31,6 +38,9 @@ export function PermissionForm({
   const [editChampionship, setEditChampionship] = useState(
     member.permissions.includes("EDIT_CHAMPIONSHIP"),
   );
+  const [manageCategories, setManageCategories] = useState(
+    member.permissions.includes("MANAGE_CATEGORIES"),
+  );
   const [justification, setJustification] = useState("");
   const [reviewedConflict, setReviewedConflict] = useState(false);
   const conflict = state.kind === "conflict";
@@ -40,6 +50,9 @@ export function PermissionForm({
       setVersion(state.version);
       setEditChampionship(
         state.member.permissions.includes("EDIT_CHAMPIONSHIP"),
+      );
+      setManageCategories(
+        state.member.permissions.includes("MANAGE_CATEGORIES"),
       );
       setJustification("");
       setReviewedConflict(false);
@@ -56,6 +69,7 @@ export function PermissionForm({
     if (!current) return;
     setVersion(current.version);
     setEditChampionship(current.permissions.includes("EDIT_CHAMPIONSHIP"));
+    setManageCategories(current.permissions.includes("MANAGE_CATEGORIES"));
     setReviewedConflict(true);
   }
 
@@ -136,9 +150,19 @@ export function PermissionForm({
           {state.currentMember ? (
             <p className="mt-2 text-sm">
               Permissões atuais:{" "}
-              {state.currentMember.permissions.includes("EDIT_CHAMPIONSHIP")
-                ? "visualização e edição"
-                : "somente visualização"}{" "}
+              {[
+                state.currentMember.permissions.includes("EDIT_CHAMPIONSHIP")
+                  ? "edição do campeonato"
+                  : null,
+                state.currentMember.permissions.includes("MANAGE_CATEGORIES")
+                  ? "gestão de categorias"
+                  : null,
+                state.currentMember.permissions.includes("MANAGE_TEAMS")
+                  ? "gestão de equipes"
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(", ") || "somente leitura"}{" "}
               · versão {state.currentMember.version}
             </p>
           ) : null}
@@ -199,6 +223,24 @@ export function PermissionForm({
               </span>
               <span className="mt-1 block text-sm leading-5 text-on-surface-variant">
                 Permite alterar nome, descrição, datas, local e fuso horário.
+              </span>
+            </span>
+          </label>
+          <label className="flex min-h-16 cursor-pointer items-start gap-3 rounded-md border border-border p-4 hover:bg-surface-container-low">
+            <input
+              checked={manageCategories}
+              className="mt-1 size-5 accent-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              name="manageCategories"
+              onChange={(event) => setManageCategories(event.target.checked)}
+              type="checkbox"
+            />
+            <span>
+              <span className="flex items-center gap-2 font-semibold text-on-surface">
+                <Tag aria-hidden="true" className="size-4" />
+                Gerenciar categorias
+              </span>
+              <span className="mt-1 block text-sm leading-5 text-on-surface-variant">
+                Permite criar, editar e remover categorias deste campeonato.
               </span>
             </span>
           </label>

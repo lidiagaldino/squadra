@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { AuthenticatedShell } from "@/components/layout/authenticated-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { ChampionshipApiError } from "@/lib/api/championships";
 import type {
   InvitationStatus,
@@ -152,9 +152,9 @@ export default async function InvitationDetailsPage({ params }: PageProps) {
           </div>
 
           <CardHeader className="gap-3 p-4 sm:p-6">
-            <CardTitle className="break-words font-heading text-2xl leading-8 font-bold text-on-surface sm:text-3xl">
+            <h1 className="break-words font-heading text-2xl leading-8 font-bold text-on-surface sm:text-3xl">
               {invitation.championshipName}
-            </CardTitle>
+            </h1>
             <p className="text-sm leading-6 text-on-surface-variant">
               {terminalMessage(invitation.status)}
             </p>

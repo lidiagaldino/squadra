@@ -9,7 +9,11 @@ export type ChampionshipListItem = {
   membershipRole: "OWNER" | "COLLABORATOR";
 };
 
-export type ChampionshipPermission = "READ_CHAMPIONSHIP" | "EDIT_CHAMPIONSHIP";
+export type ChampionshipPermission =
+  | "READ_CHAMPIONSHIP"
+  | "EDIT_CHAMPIONSHIP"
+  | "MANAGE_CATEGORIES"
+  | "MANAGE_TEAMS";
 
 export type ChampionshipPage = {
   items: ChampionshipListItem[];
