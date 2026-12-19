@@ -215,6 +215,22 @@ describe("category server actions", () => {
     });
   });
 
+  it("keeps removal feedback available before refreshing the deleted category", async () => {
+    removeMock.mockResolvedValue(undefined);
+    const { revalidatePath } = await import("next/cache");
+    vi.mocked(revalidatePath).mockClear();
+
+    const state = await removeCategoryAction(
+      championshipId,
+      categoryId,
+      { kind: "idle" },
+      form({ version: "5", justification: "Remover categoria vazia" }),
+    );
+
+    expect(state).toMatchObject({ kind: "removed" });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
   it("does not retry removal after a stale response and returns the version for explicit confirmation", async () => {
     removeMock.mockRejectedValue(new ChampionshipApiError("stale-version"));
     fetchMock.mockResolvedValue({

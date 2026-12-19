@@ -5,6 +5,7 @@ import {
   FolderPlus,
   LockKeyhole,
   Tag,
+  UsersRound,
 } from "lucide-react";
 import Link from "next/link";
 import { ChampionshipSectionNavigation } from "@/components/championships/championship-section-navigation";
@@ -151,17 +152,15 @@ export function CategoryList({
         </Card>
       ) : (
         <section aria-label="Lista de categorias">
-          <div
-            className={`mb-0 hidden grid-cols-[minmax(0,1.2fr)_minmax(160px,1fr)_auto] bg-surface-container-low px-6 py-4 text-xs font-semibold uppercase tracking-wide text-on-surface-variant lg:grid ${canManage ? "" : "grid-cols-2"}`}
-          >
+          <div className="mb-0 hidden grid-cols-[minmax(0,1.2fr)_minmax(160px,1fr)_auto] bg-surface-container-low px-6 py-4 text-xs font-semibold uppercase tracking-wide text-on-surface-variant lg:grid">
             <span>Nome da categoria</span>
             <span>Equipes cadastradas</span>
-            {canManage ? <span className="text-right">Ações</span> : null}
+            <span className="text-right">Ações</span>
           </div>
           <ul className="divide-y divide-outline-variant overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest">
             {page.items.map((category) => (
               <li
-                className={`grid grid-cols-1 gap-4 p-4 sm:p-5 lg:items-center lg:gap-6 lg:rounded-none lg:px-6 lg:py-4 ${canManage ? "lg:grid-cols-[minmax(0,1.2fr)_minmax(160px,1fr)_auto]" : "lg:grid-cols-2"}`}
+                className="grid grid-cols-1 gap-4 p-4 sm:p-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(160px,1fr)_auto] lg:items-center lg:gap-6 lg:rounded-none lg:px-6 lg:py-4"
                 key={category.id}
               >
                 <div className="flex min-w-0 items-start gap-3">
@@ -182,20 +181,29 @@ export function CategoryList({
                   {category.teamCount}{" "}
                   {category.teamCount === 1 ? "equipe" : "equipes"}
                 </p>
-                {canManage ? (
-                  <div className="flex flex-col gap-2 border-t border-outline-variant pt-3 sm:flex-row sm:justify-end lg:border-0 lg:pt-0">
-                    <Link
-                      className="inline-flex min-h-11 items-center justify-center rounded-lg border border-outline-variant px-4 text-sm font-semibold text-on-surface hover:bg-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                      href={`${base}/${encodeURIComponent(category.id)}/edit`}
-                    >
-                      Editar
-                    </Link>
-                    <CategoryRemovalDialog
-                      championshipId={championshipId}
-                      category={category}
-                    />
-                  </div>
-                ) : null}
+                <div className="flex flex-col gap-2 border-t border-outline-variant pt-3 sm:flex-row sm:justify-end lg:border-0 lg:pt-0">
+                  <Link
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-outline-variant px-4 text-sm font-semibold text-on-surface hover:bg-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    href={`/championships/${encodeURIComponent(championshipId)}/teams?categoryId=${encodeURIComponent(category.id)}`}
+                  >
+                    <UsersRound aria-hidden="true" className="size-4" />
+                    Ver equipes
+                  </Link>
+                  {canManage ? (
+                    <>
+                      <Link
+                        className="inline-flex min-h-11 items-center justify-center rounded-lg border border-outline-variant px-4 text-sm font-semibold text-on-surface hover:bg-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                        href={`${base}/${encodeURIComponent(category.id)}/edit`}
+                      >
+                        Editar
+                      </Link>
+                      <CategoryRemovalDialog
+                        championshipId={championshipId}
+                        category={category}
+                      />
+                    </>
+                  ) : null}
+                </div>
               </li>
             ))}
           </ul>

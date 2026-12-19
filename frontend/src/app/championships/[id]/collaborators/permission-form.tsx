@@ -7,6 +7,7 @@ import {
   Eye,
   Pencil,
   Tag,
+  UsersRound,
 } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useEffect, useState } from "react";
@@ -41,6 +42,9 @@ export function PermissionForm({
   const [manageCategories, setManageCategories] = useState(
     member.permissions.includes("MANAGE_CATEGORIES"),
   );
+  const [manageTeams, setManageTeams] = useState(
+    member.permissions.includes("MANAGE_TEAMS"),
+  );
   const [justification, setJustification] = useState("");
   const [reviewedConflict, setReviewedConflict] = useState(false);
   const conflict = state.kind === "conflict";
@@ -54,6 +58,7 @@ export function PermissionForm({
       setManageCategories(
         state.member.permissions.includes("MANAGE_CATEGORIES"),
       );
+      setManageTeams(state.member.permissions.includes("MANAGE_TEAMS"));
       setJustification("");
       setReviewedConflict(false);
     } else if (state.kind === "conflict") {
@@ -70,6 +75,7 @@ export function PermissionForm({
     setVersion(current.version);
     setEditChampionship(current.permissions.includes("EDIT_CHAMPIONSHIP"));
     setManageCategories(current.permissions.includes("MANAGE_CATEGORIES"));
+    setManageTeams(current.permissions.includes("MANAGE_TEAMS"));
     setReviewedConflict(true);
   }
 
@@ -223,6 +229,25 @@ export function PermissionForm({
               </span>
               <span className="mt-1 block text-sm leading-5 text-on-surface-variant">
                 Permite alterar nome, descrição, datas, local e fuso horário.
+              </span>
+            </span>
+          </label>
+          <label className="flex min-h-16 cursor-pointer items-start gap-3 rounded-md border border-border p-4 hover:bg-surface-container-low">
+            <input
+              checked={manageTeams}
+              className="mt-1 size-5 accent-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              name="manageTeams"
+              onChange={(event) => setManageTeams(event.target.checked)}
+              type="checkbox"
+            />
+            <span>
+              <span className="flex items-center gap-2 font-semibold text-on-surface">
+                <UsersRound aria-hidden="true" className="size-4" />
+                Gerenciar equipes
+              </span>
+              <span className="mt-1 block text-sm leading-5 text-on-surface-variant">
+                Permite cadastrar, editar e remover equipes vinculadas às
+                categorias.
               </span>
             </span>
           </label>

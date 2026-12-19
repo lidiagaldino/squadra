@@ -242,7 +242,6 @@ export async function removeCategoryAction(
       version,
       values.justification,
     );
-    revalidatePath(`/championships/${championshipId}/categories`);
     return { kind: "removed", message: "Categoria removida permanentemente." };
   } catch (error) {
     if (isStaleVersion(error)) {

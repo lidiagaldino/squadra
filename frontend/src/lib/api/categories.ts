@@ -126,6 +126,27 @@ export async function fetchChampionshipCategoryPage(
   return payload;
 }
 
+export async function fetchAllChampionshipCategories(
+  championshipId: string,
+): Promise<ChampionshipCategory[]> {
+  const categories: ChampionshipCategory[] = [];
+  const cursors = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    const page = await fetchChampionshipCategoryPage(championshipId, {
+      cursor,
+      limit: 100,
+    });
+    categories.push(...page.items);
+    cursor = page.nextCursor;
+    if (cursor && cursors.has(cursor)) {
+      throw new ChampionshipApiError("unavailable");
+    }
+    if (cursor) cursors.add(cursor);
+  } while (cursor);
+  return categories;
+}
+
 export async function fetchChampionshipCategory(
   championshipId: string,
   categoryId: string,

@@ -8,12 +8,13 @@ export function ChampionshipSectionNavigation({
 }: {
   championshipId: string;
   membershipRole: ChampionshipDetails["membershipRole"];
-  active: "details" | "categories" | "organizers" | "invitations";
+  active: "details" | "categories" | "teams" | "organizers" | "invitations";
 }) {
   const base = `/championships/${encodeURIComponent(championshipId)}`;
   const tabs = [
     { id: "details", label: "Informações", href: base },
     { id: "categories", label: "Categorias", href: `${base}/categories` },
+    { id: "teams", label: "Equipes", href: `${base}/teams` },
     ...(membershipRole === "OWNER"
       ? [
           {

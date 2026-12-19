@@ -10,7 +10,6 @@ import {
 } from "./actions";
 
 vi.mock("server-only", () => ({}));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/api/championships", () => ({
   ChampionshipApiError: class ChampionshipApiError extends Error {
     constructor(readonly kind: string) {
@@ -91,7 +90,7 @@ describe("collaborator permission server action", () => {
     expect(fetchMemberMock).toHaveBeenCalledWith(championshipId, memberId);
   });
 
-  it("grants championship editing and revalidates every affected server route", async () => {
+  it("returns committed permissions and the next membership version", async () => {
     const editableMember = {
       ...member,
       permissions: ["EDIT_CHAMPIONSHIP"] as ["EDIT_CHAMPIONSHIP"],
@@ -109,9 +108,6 @@ describe("collaborator permission server action", () => {
       member: { ...member, version: 5 },
       etag: '"5"',
     });
-    const { revalidatePath } = await import("next/cache");
-    vi.mocked(revalidatePath).mockClear();
-
     const state = await updateCollaboratorPermissionsAction(
       championshipId,
       memberId,
@@ -135,15 +131,6 @@ describe("collaborator permission server action", () => {
       5,
       ["EDIT_CHAMPIONSHIP", "MANAGE_CATEGORIES"],
       "Apoio na atualização dos dados",
-    );
-    expect(revalidatePath).toHaveBeenCalledWith(
-      `/championships/${championshipId}`,
-    );
-    expect(revalidatePath).toHaveBeenCalledWith(
-      `/championships/${championshipId}/edit`,
-    );
-    expect(revalidatePath).toHaveBeenCalledWith(
-      `/championships/${championshipId}/collaborators`,
     );
   });
 
@@ -220,7 +207,7 @@ describe("collaborator permission server action", () => {
     ).resolves.toBeNull();
   });
 
-  it("preserves an existing MANAGE_TEAMS grant without exposing it as an editable field", async () => {
+  it("grants MANAGE_TEAMS independently through the owner permission action", async () => {
     const teamManager = {
       ...member,
       permissions: ["MANAGE_TEAMS"] as ["MANAGE_TEAMS"],
@@ -240,16 +227,16 @@ describe("collaborator permission server action", () => {
       { kind: "idle", version: 5 },
       form({
         version: "5",
-        manageCategories: "on",
-        justification: "Apoio na gestão de categorias",
+        manageTeams: "on",
+        justification: "Apoio na gestão de equipes",
       }),
     );
     expect(replacePermissionsMock).toHaveBeenCalledWith(
       championshipId,
       memberId,
       5,
-      ["MANAGE_CATEGORIES", "MANAGE_TEAMS"],
-      "Apoio na gestão de categorias",
+      ["MANAGE_TEAMS"],
+      "Apoio na gestão de equipes",
     );
   });
 });

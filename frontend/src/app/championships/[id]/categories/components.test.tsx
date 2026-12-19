@@ -49,8 +49,10 @@ describe("category administration components", () => {
     expect(html).toContain("/collaborators/invitations");
     expect(html).toContain("Editar");
     expect(html).toContain("Remover");
-    expect(html).not.toContain("/teams");
-    expect(html).not.toContain("Ver equipes");
+    expect(html).toContain("Ver equipes");
+    expect(html).toContain(
+      `/championships/${championshipId}/teams?categoryId=${category.id}`,
+    );
   });
 
   it("keeps read-only collaborators from seeing mutation actions and renders empty/search states", () => {

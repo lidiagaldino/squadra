@@ -34,6 +34,11 @@ export function CategoryForm({
   const [version, setVersion] = useState(category?.version ?? 0);
   const [baseName, setBaseName] = useState(category?.name ?? "");
   const [reviewedConflict, setReviewedConflict] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
 
   useEffect(() => {
     if (state.kind === "created" || state.kind === "saved") {
@@ -159,6 +164,7 @@ export function CategoryForm({
       <form
         action={formAction}
         className="space-y-5 rounded-lg border border-border bg-surface-container-lowest p-4 sm:p-6"
+        data-hydrated={hydrated}
       >
         <input name="version" type="hidden" value={submittedVersion} />
         {editing ? (

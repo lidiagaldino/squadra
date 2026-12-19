@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createChampionshipCategory,
+  fetchAllChampionshipCategories,
   fetchChampionshipCategory,
   fetchChampionshipCategoryPage,
   removeChampionshipCategory,
@@ -87,6 +88,32 @@ describe("server-only championship categories API", () => {
       fetchChampionshipCategory(championshipId, "bad-id"),
     ).rejects.toMatchObject({ kind: "not-found" });
     expect(authorizedFetchMock).not.toHaveBeenCalled();
+  });
+
+  it("loads category options through every bounded cursor page", async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) => ({
+      ...category,
+      id: `22222222-2222-4222-8222-${String(index).padStart(12, "0")}`,
+      name: `Category ${index}`,
+    }));
+    const lastCategory = { ...category, name: "Category 100" };
+    authorizedFetchMock
+      .mockResolvedValueOnce(
+        response({ items: firstPage, nextCursor: "next-page" }),
+      )
+      .mockResolvedValueOnce(
+        response({ items: [lastCategory], nextCursor: null }),
+      );
+
+    const result = await fetchAllChampionshipCategories(championshipId);
+
+    expect(result).toHaveLength(101);
+    expect(result.at(-1)).toEqual(lastCategory);
+    expect(authorizedFetchMock).toHaveBeenCalledTimes(2);
+    expect(authorizedFetchMock.mock.calls[0]?.[0]).toContain("limit=100");
+    expect(authorizedFetchMock.mock.calls[1]?.[0]).toContain(
+      "cursor=next-page",
+    );
   });
 
   it("loads category details only when the entity and ETag match", async () => {

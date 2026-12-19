@@ -48,11 +48,7 @@ export function CategoryRemovalDialog({
       setReviewedConflict(false);
       if (state.currentCategory) setCurrentCategory(state.currentCategory);
     }
-    if (state.kind === "removed") {
-      setOpen(false);
-      router.refresh();
-    }
-  }, [router, state]);
+  }, [state]);
 
   function reviewCurrentVersion() {
     if (state.kind !== "conflict" || !state.currentCategory) return;
@@ -77,7 +73,7 @@ export function CategoryRemovalDialog({
         className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-lowest p-0 text-on-surface shadow-2xl backdrop:bg-scrim/50 open:flex open:flex-col"
         onCancel={(event) => {
           event.preventDefault();
-          setOpen(false);
+          if (state.kind !== "removed") setOpen(false);
         }}
         onClose={() => setOpen(false)}
         ref={dialogRef}
@@ -198,23 +194,38 @@ export function CategoryRemovalDialog({
           </div>
 
           <footer className="flex flex-col-reverse gap-3 border-t border-border pt-4 sm:flex-row sm:justify-end">
-            <button
-              className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-5 text-sm font-semibold hover:bg-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-              onClick={() => setOpen(false)}
-              type="button"
-            >
-              Cancelar
-            </button>
-            <button
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-destructive px-5 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-60"
-              disabled={
-                pending || (state.kind === "conflict" && !reviewedConflict)
-              }
-              type="submit"
-            >
-              <Trash2 aria-hidden="true" className="size-4" />
-              {pending ? "Removendo…" : "Confirmar remoção"}
-            </button>
+            {state.kind === "removed" ? (
+              <button
+                className="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                onClick={() => {
+                  setOpen(false);
+                  router.refresh();
+                }}
+                type="button"
+              >
+                Fechar
+              </button>
+            ) : (
+              <>
+                <button
+                  className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-5 text-sm font-semibold hover:bg-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  onClick={() => setOpen(false)}
+                  type="button"
+                >
+                  Cancelar
+                </button>
+                <button
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-destructive px-5 text-sm font-semibold text-white hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-60"
+                  disabled={
+                    pending || (state.kind === "conflict" && !reviewedConflict)
+                  }
+                  type="submit"
+                >
+                  <Trash2 aria-hidden="true" className="size-4" />
+                  {pending ? "Removendo…" : "Confirmar remoção"}
+                </button>
+              </>
+            )}
           </footer>
         </form>
       </dialog>
