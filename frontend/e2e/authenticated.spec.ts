@@ -1435,7 +1435,7 @@ test("organizer session expires and protected details stay inaccessible", async 
   await expect(page).toHaveURL(/\/login$/);
 });
 
-test("collector outage does not block championship writes and telemetry recovers", async ({
+test("collector outage does not block championship, category and team writes and telemetry recovers", async ({
   page,
   request,
 }) => {
@@ -1448,15 +1448,123 @@ test("collector outage does not block championship writes and telemetry recovers
     await page.getByRole("button", { name: "Criar campeonato" }).click();
     await expect(page.getByRole("heading", { name })).toBeVisible();
 
-    await page
-      .getByRole("link", { name: "Ver detalhes do campeonato" })
-      .click();
+    const detailsLink = page.getByRole("link", {
+      name: "Ver detalhes do campeonato",
+    });
+    const detailPath = await detailsLink.getAttribute("href");
+    expect(detailPath).toMatch(/^\/championships\/[0-9a-f-]{36}$/i);
+    await detailsLink.click();
     await page.getByRole("link", { name: "Editar informações" }).click();
     await page.getByLabel("Nome do campeonato *").fill(`${name} Edited`);
     await page.getByRole("button", { name: "Salvar alterações" }).click();
     await expect(
       page.getByRole("heading", { name: `${name} Edited` }),
     ).toBeVisible();
+
+    const categoryName = `Collector Category ${Date.now()}`;
+    await page.goto(`${detailPath}/categories/new`);
+    await page.getByLabel("Nome da categoria").fill(categoryName);
+    await page
+      .getByLabel("Justificativa *")
+      .fill("Criar categoria com collector indisponível");
+    await page.getByRole("button", { name: "Criar categoria" }).click();
+    await expect(
+      page.getByText("Categoria criada.", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Ver categorias" }).click();
+
+    const categoryRow = page
+      .locator('[aria-label="Lista de categorias"] li')
+      .filter({ hasText: categoryName });
+    const categoryEditHref = await categoryRow
+      .getByRole("link", { name: "Editar" })
+      .getAttribute("href");
+    expect(categoryEditHref).toMatch(/\/categories\/[0-9a-f-]{36}\/edit$/i);
+    const categoryId = (categoryEditHref as string).split("/").at(-2);
+
+    await page.goto(categoryEditHref as string);
+    await page.getByLabel("Nome da categoria").fill(`${categoryName} Edited`);
+    await page
+      .getByLabel("Justificativa *")
+      .fill("Editar categoria com collector indisponível");
+    await page.getByRole("button", { name: "Salvar categoria" }).click();
+    await expect(
+      page.getByText("Categoria atualizada.", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Ver categorias" }).click();
+
+    const teamName = `Collector Team ${Date.now()}`;
+    await page.goto(`${detailPath}/teams/new?categoryId=${categoryId}`);
+    await page.getByLabel(/Nome da equipe/).fill(teamName);
+    await page
+      .getByLabel("Justificativa *")
+      .fill("Criar equipe com collector indisponível");
+    await page.getByRole("button", { name: "Criar equipe" }).click();
+    await expect(
+      page.getByText("Equipe cadastrada.", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Ver equipes" }).click();
+
+    const teamsPath = `${detailPath}/teams`;
+    await page.goto(teamsPath);
+    const teamRow = page
+      .locator('[aria-label="Lista de equipes"] li')
+      .filter({ hasText: teamName });
+    const teamEditHref = await teamRow
+      .getByRole("link", { name: "Editar" })
+      .getAttribute("href");
+    expect(teamEditHref).toMatch(
+      /\/categories\/[0-9a-f-]{36}\/teams\/[0-9a-f-]{36}\/edit$/i,
+    );
+
+    await page.goto(teamEditHref as string);
+    await page.getByLabel(/Nome da equipe/).fill(`${teamName} Edited`);
+    await page
+      .getByLabel("Justificativa *")
+      .fill("Editar equipe com collector indisponível");
+    await page.getByRole("button", { name: "Salvar equipe" }).click();
+    await expect(
+      page.getByText("Equipe atualizada.", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Ver equipes" }).click();
+
+    const updatedTeamRow = page
+      .locator('[aria-label="Lista de equipes"] li')
+      .filter({ hasText: `${teamName} Edited` });
+    await updatedTeamRow.getByRole("button", { name: "Remover" }).click();
+    const teamRemovalDialog = page.getByRole("dialog", {
+      name: "Excluir equipe?",
+    });
+    await teamRemovalDialog
+      .getByLabel("Justificativa *")
+      .fill("Remover equipe com collector indisponível");
+    await teamRemovalDialog
+      .getByRole("button", { name: "Excluir equipe" })
+      .click();
+    await expect(
+      teamRemovalDialog.getByText("Equipe removida permanentemente."),
+    ).toBeVisible();
+    await teamRemovalDialog.getByRole("button", { name: "Fechar" }).click();
+
+    await page.goto(`${detailPath}/categories`);
+    const emptyCategoryRow = page
+      .locator('[aria-label="Lista de categorias"] li')
+      .filter({ hasText: `${categoryName} Edited` });
+    await expect(emptyCategoryRow).toContainText("0 equipes");
+    await emptyCategoryRow.getByRole("button", { name: "Remover" }).click();
+    const categoryRemovalDialog = page.getByRole("dialog", {
+      name: "Remover categoria?",
+    });
+    await categoryRemovalDialog
+      .getByLabel("Justificativa *")
+      .fill("Remover categoria vazia com collector indisponível");
+    await categoryRemovalDialog
+      .getByRole("button", { name: "Confirmar remoção" })
+      .click();
+    await expect(
+      categoryRemovalDialog.getByText("Categoria removida permanentemente."),
+    ).toBeVisible();
+    await categoryRemovalDialog.getByRole("button", { name: "Fechar" }).click();
   } finally {
     controlDisposableService("up", "-d", "--wait", "otel-collector");
   }

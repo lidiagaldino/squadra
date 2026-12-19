@@ -380,6 +380,59 @@ class ChampionshipTeamResourceTest {
   }
 
   @Test
+  void concurrentDuplicateTeamCreationLeavesOneTeamAndOneAuditEvent() {
+    var owner = provision("team-duplicate-race-owner");
+    UUID championship = createChampionship(owner.token());
+    UUID category = createCategory(owner.token(), championship, "Duplicate race");
+
+    var firstCreate =
+        CompletableFuture.supplyAsync(() ->
+            createTeamRequest(owner.token(), championship, category, "Racing FC", "Create A"));
+    var secondCreate =
+        CompletableFuture.supplyAsync(() ->
+            createTeamRequest(owner.token(), championship, category, " racing   fc ", "Create B"));
+
+    Response first = firstCreate.join();
+    Response second = secondCreate.join();
+    assertTrue(Set.of(first.statusCode(), second.statusCode()).equals(Set.of(201, 409)));
+    assertEquals(1L, teamCount(category));
+    assertEquals(1L, businessAuditCount(championship, "TEAM_CREATED"));
+  }
+
+  @Test
+  void concurrentTeamUpdateAndRemovalCannotLoseVersionOrAuditChanges() {
+    var owner = provision("team-update-remove-race-owner");
+    UUID championship = createChampionship(owner.token());
+    UUID category = createCategory(owner.token(), championship, "Update remove race");
+    UUID team = createTeam(owner.token(), championship, category, "Original team", "Create");
+
+    var updateFuture =
+        CompletableFuture.supplyAsync(() ->
+            update(
+                owner.token(),
+                championship,
+                category,
+                team,
+                "\"0\"",
+                Map.of("name", "Updated team", "justification", "Rename")));
+    var removeFuture =
+        CompletableFuture.supplyAsync(
+            () -> remove(owner.token(), championship, category, team, "\"0\"", "Remove"));
+
+    Response updated = updateFuture.join();
+    Response removed = removeFuture.join();
+    assertTrue(
+        (updated.statusCode() == 200 && removed.statusCode() == 412)
+            || (updated.statusCode() == 404 && removed.statusCode() == 204));
+    assertEquals(1L, businessAuditCount(championship, "TEAM_CREATED"));
+    assertEquals(
+        updated.statusCode() == 200 ? 1L : 0L, businessAuditCount(championship, "TEAM_UPDATED"));
+    assertEquals(
+        removed.statusCode() == 204 ? 1L : 0L, businessAuditCount(championship, "TEAM_DELETED"));
+    assertEquals(removed.statusCode() == 204 ? 0L : 1L, teamCount(category));
+  }
+
+  @Test
   void databaseEnforcesTeamScopeLengthUniquenessAndMigrationConstraints() {
     var owner = provision("team-constraints-owner");
     UUID championship = createChampionship(owner.token());
