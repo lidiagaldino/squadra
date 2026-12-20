@@ -20,7 +20,11 @@ public record AthleteResponse(
   }
 
   public static AthleteResponse from(Athlete athlete) {
-    // Associations and authorization persistence arrive in V012 and V013 respectively.
+    return from(athlete, List.of());
+  }
+
+  public static AthleteResponse from(
+      Athlete athlete, List<AthleteAssociationResponse> currentAssociations) {
     return new AthleteResponse(
         athlete.id(),
         athlete.championshipId(),
@@ -29,6 +33,6 @@ public record AthleteResponse(
         athlete.updatedAt(),
         athlete.version(),
         false,
-        List.of());
+        currentAssociations);
   }
 }

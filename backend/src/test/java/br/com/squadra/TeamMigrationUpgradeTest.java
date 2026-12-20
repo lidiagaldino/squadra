@@ -28,6 +28,7 @@ class TeamMigrationUpgradeTest {
     UUID collaborator = UUID.randomUUID();
     UUID championship = UUID.randomUUID();
     UUID category = UUID.randomUUID();
+    UUID team = UUID.randomUUID();
     UUID athlete = UUID.randomUUID();
     UUID auditEvent = UUID.randomUUID();
 
@@ -93,6 +94,35 @@ class TeamMigrationUpgradeTest {
           .schemas(schema)
           .defaultSchema(schema)
           .locations("classpath:db/migration")
+          .target(MigrationVersion.fromVersion("11"))
+          .load()
+          .migrate();
+
+      try (Connection connection = dataSource.getConnection();
+          Statement statement = connection.createStatement()) {
+        connection.setSchema(schema);
+        statement.execute(
+            "INSERT INTO teams (id,championship_id,category_id,name,canonical_name,created_at,updated_at) VALUES ('"
+                + team
+                + "','"
+                + championship
+                + "','"
+                + category
+                + "','Legacy team','legacy team',now(),now())");
+        statement.execute(
+            "INSERT INTO athletes (id,championship_id,full_name,canonical_name,created_at,updated_at) VALUES ('"
+                + athlete
+                + "','"
+                + championship
+                + "','Legacy athlete','legacy athlete',now(),now())");
+      }
+
+      Flyway.configure()
+          .dataSource(flyway.getConfiguration().getDataSource())
+          .schemas(schema)
+          .defaultSchema(schema)
+          .locations("classpath:db/migration")
+          .target(MigrationVersion.fromVersion("12"))
           .load()
           .migrate();
 
@@ -144,20 +174,6 @@ class TeamMigrationUpgradeTest {
             scalar(
                 statement,
                 "SELECT count(*) FROM business_audit_events WHERE id='" + auditEvent + "'"));
-        statement.execute(
-            "INSERT INTO teams (id,championship_id,category_id,name,canonical_name,created_at,updated_at) VALUES ('"
-                + UUID.randomUUID()
-                + "','"
-                + championship
-                + "','"
-                + category
-                + "','Legacy team','legacy team',now(),now())");
-        statement.execute(
-            "INSERT INTO athletes (id,championship_id,full_name,canonical_name,created_at,updated_at) VALUES ('"
-                + athlete
-                + "','"
-                + championship
-                + "','Legacy athlete','legacy athlete',now(),now())");
         assertEquals(
             1L,
             scalar(
@@ -172,6 +188,24 @@ class TeamMigrationUpgradeTest {
             scalar(
                 statement,
                 "SELECT count(*) FROM teams WHERE championship_id='" + championship + "'"));
+        UUID membership = UUID.randomUUID();
+        statement.execute(
+            "INSERT INTO team_roster_memberships (id,championship_id,category_id,team_id,athlete_id,shirt_number,associated_at,version) VALUES ('"
+                + membership
+                + "','"
+                + championship
+                + "','"
+                + category
+                + "','"
+                + team
+                + "','"
+                + athlete
+                + "',99,now(),0)");
+        assertEquals(
+            1L,
+            scalar(
+                statement,
+                "SELECT count(*) FROM team_roster_memberships WHERE id='" + membership + "'"));
       }
     } finally {
       try (Connection connection = dataSource.getConnection();

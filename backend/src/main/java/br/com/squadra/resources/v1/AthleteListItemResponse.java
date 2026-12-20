@@ -12,7 +12,11 @@ public record AthleteListItemResponse(
   }
 
   public static AthleteListItemResponse from(Athlete athlete) {
-    // V012 introduces roster persistence; until then there are no stored associations to project.
-    return new AthleteListItemResponse(athlete.id(), athlete.fullName(), List.of());
+    return from(athlete, List.of());
+  }
+
+  public static AthleteListItemResponse from(
+      Athlete athlete, List<AthleteAssociationResponse> currentAssociations) {
+    return new AthleteListItemResponse(athlete.id(), athlete.fullName(), currentAssociations);
   }
 }

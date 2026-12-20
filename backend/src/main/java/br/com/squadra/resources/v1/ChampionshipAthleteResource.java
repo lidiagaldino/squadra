@@ -9,6 +9,7 @@ import br.com.squadra.application.championship.InsufficientChampionshipPermissio
 import br.com.squadra.application.championship.InvalidMembershipPreconditionException;
 import br.com.squadra.application.championship.LocalIdentityNotProvisionedException;
 import br.com.squadra.application.championship.MissingMembershipPreconditionException;
+import br.com.squadra.application.roster.ManageChampionshipRosters;
 import br.com.squadra.domain.athlete.InvalidAthleteException;
 import br.com.squadra.domain.athlete.InvalidAthleteQueryException;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -31,6 +32,7 @@ import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriInfo;
+import java.util.List;
 import java.util.UUID;
 import org.hibernate.StaleStateException;
 
@@ -41,15 +43,18 @@ import org.hibernate.StaleStateException;
 public class ChampionshipAthleteResource {
 
   private final ManageChampionshipAthletes athletes;
+  private final ManageChampionshipRosters rosters;
   private final SecurityIdentity securityIdentity;
   private final ObjectMapper objectMapper;
 
   @Inject
   public ChampionshipAthleteResource(
       ManageChampionshipAthletes athletes,
+      ManageChampionshipRosters rosters,
       SecurityIdentity securityIdentity,
       ObjectMapper objectMapper) {
     this.athletes = athletes;
+    this.rosters = rosters;
     this.securityIdentity = securityIdentity;
     this.objectMapper = objectMapper;
   }
@@ -68,8 +73,14 @@ public class ChampionshipAthleteResource {
         uriInfo.getQueryParameters().containsKey("q") ? (query == null ? "" : query) : null;
     return athletes
         .list(parsed, limit, cursor, searchQuery)
-        .map(page ->
-            Response.ok(AthleteListResponse.from(page)).header("Cache-Control", "no-store").build())
+        .flatMap(page ->
+            rosters
+                .currentAssociations(
+                    parsed, page.items().stream().map(value -> value.id()).toList())
+                .map(associations ->
+                    Response.ok(AthleteListResponse.from(page, associations))
+                        .header("Cache-Control", "no-store")
+                        .build()))
         .onFailure()
         .recoverWithItem(this::mapFailure);
   }
@@ -100,6 +111,8 @@ public class ChampionshipAthleteResource {
               .header("Cache-Control", "no-store")
               .build();
         })
+        .onFailure(PotentialDuplicateAthleteException.class)
+        .recoverWithUni(duplicate -> duplicateResponse(parsed, duplicate))
         .onFailure()
         .recoverWithItem(this::mapFailure);
   }
@@ -115,7 +128,16 @@ public class ChampionshipAthleteResource {
     if (championship == null || athlete == null) return Uni.createFrom().item(notFound());
     return athletes
         .get(championship, athlete)
-        .map(value -> athleteResponse(value, 200))
+        .flatMap(value ->
+            rosters
+                .currentAssociations(championship, List.of(athlete))
+                .map(associations ->
+                    athleteResponse(
+                        value,
+                        200,
+                        associations.getOrDefault(athlete, List.of()).stream()
+                            .map(AthleteAssociationResponse::from)
+                            .toList())))
         .onFailure()
         .recoverWithItem(this::mapFailure);
   }
@@ -145,7 +167,18 @@ public class ChampionshipAthleteResource {
             request.fullName(),
             request.confirmEquivalentName(),
             request.justification())
-        .map(value -> athleteResponse(value, 200))
+        .flatMap(value ->
+            rosters
+                .currentAssociations(championship, List.of(athlete))
+                .map(associations ->
+                    athleteResponse(
+                        value,
+                        200,
+                        associations.getOrDefault(athlete, List.of()).stream()
+                            .map(AthleteAssociationResponse::from)
+                            .toList())))
+        .onFailure(PotentialDuplicateAthleteException.class)
+        .recoverWithUni(duplicate -> duplicateResponse(championship, duplicate))
         .onFailure()
         .recoverWithItem(this::mapFailure);
   }
@@ -175,11 +208,32 @@ public class ChampionshipAthleteResource {
   }
 
   private Response athleteResponse(br.com.squadra.domain.athlete.Athlete athlete, int status) {
+    return athleteResponse(athlete, status, java.util.List.of());
+  }
+
+  private Response athleteResponse(
+      br.com.squadra.domain.athlete.Athlete athlete,
+      int status,
+      java.util.List<AthleteAssociationResponse> currentAssociations) {
     return Response.status(status)
-        .entity(AthleteResponse.from(athlete))
+        .entity(AthleteResponse.from(athlete, currentAssociations))
         .header("ETag", ChampionshipDetailsResource.quoteVersion(athlete.version()))
         .header("Cache-Control", "no-store")
         .build();
+  }
+
+  private Uni<Response> duplicateResponse(
+      UUID championshipId, PotentialDuplicateAthleteException failure) {
+    java.util.List<UUID> candidateIds =
+        failure.candidates().stream().map(candidate -> candidate.id()).toList();
+    return rosters
+        .currentAssociations(championshipId, candidateIds)
+        .map(associations ->
+            Response.status(409)
+                .type("application/problem+json")
+                .header("Cache-Control", "no-store")
+                .entity(PotentialDuplicateAthleteProblem.from(failure, associations))
+                .build());
   }
 
   private Response mapFailure(Throwable failure) {

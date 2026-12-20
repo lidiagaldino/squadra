@@ -1,7 +1,9 @@
 package br.com.squadra.resources.v1;
 
 import br.com.squadra.application.athlete.PotentialDuplicateAthleteException;
+import br.com.squadra.application.roster.CurrentAthleteAssociation;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public record PotentialDuplicateAthleteProblem(
@@ -12,6 +14,12 @@ public record PotentialDuplicateAthleteProblem(
   }
 
   public static PotentialDuplicateAthleteProblem from(PotentialDuplicateAthleteException failure) {
+    return from(failure, Map.of());
+  }
+
+  public static PotentialDuplicateAthleteProblem from(
+      PotentialDuplicateAthleteException failure,
+      Map<UUID, List<CurrentAthleteAssociation>> currentAssociations) {
     return new PotentialDuplicateAthleteProblem(
         "about:blank",
         "Possível atleta duplicada",
@@ -19,7 +27,13 @@ public record PotentialDuplicateAthleteProblem(
         "Revise os cadastros equivalentes ou confirme uma homônima legítima.",
         "POSSIBLE_DUPLICATE_REQUIRES_CONFIRMATION",
         failure.candidates().stream()
-            .map(athlete -> new Candidate(athlete.id(), athlete.fullName(), List.of()))
+            .map(athlete ->
+                new Candidate(
+                    athlete.id(),
+                    athlete.fullName(),
+                    currentAssociations.getOrDefault(athlete.id(), List.of()).stream()
+                        .map(AthleteAssociationResponse::from)
+                        .toList()))
             .toList());
   }
 

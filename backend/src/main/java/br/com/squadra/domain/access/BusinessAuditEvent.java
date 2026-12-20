@@ -48,7 +48,7 @@ public record BusinessAuditEvent(
     Objects.requireNonNull(action, "action is required");
     Objects.requireNonNull(occurredAt, "occurredAt is required");
     changedFields = changedFields == null ? Set.of() : Set.copyOf(changedFields);
-    if (isAthleteAction(action)
+    if (isFieldBasedAction(action)
         ? nameBefore != null || nameAfter != null || changedFields.isEmpty()
         : (nameBefore == null && nameAfter == null)
             || (isCreated(action) && nameBefore != null)
@@ -65,6 +65,11 @@ public record BusinessAuditEvent(
       case CATEGORY_CREATED, CATEGORY_UPDATED, CATEGORY_DELETED -> "CATEGORY";
       case TEAM_CREATED, TEAM_UPDATED, TEAM_DELETED -> "TEAM";
       case ATHLETE_CREATED, ATHLETE_UPDATED, ATHLETE_DELETED -> "ATHLETE";
+      case ROSTER_MEMBERSHIP_ADDED,
+          ROSTER_MEMBERSHIP_UPDATED,
+          ROSTER_MEMBERSHIP_REMOVED,
+          ROSTER_MEMBERSHIP_TRANSFERRED ->
+          "ROSTER_MEMBERSHIP";
     };
   }
 
@@ -86,10 +91,14 @@ public record BusinessAuditEvent(
         || action == BusinessAuditAction.ATHLETE_DELETED;
   }
 
-  private static boolean isAthleteAction(BusinessAuditAction action) {
+  private static boolean isFieldBasedAction(BusinessAuditAction action) {
     return action == BusinessAuditAction.ATHLETE_CREATED
         || action == BusinessAuditAction.ATHLETE_UPDATED
-        || action == BusinessAuditAction.ATHLETE_DELETED;
+        || action == BusinessAuditAction.ATHLETE_DELETED
+        || action == BusinessAuditAction.ROSTER_MEMBERSHIP_ADDED
+        || action == BusinessAuditAction.ROSTER_MEMBERSHIP_UPDATED
+        || action == BusinessAuditAction.ROSTER_MEMBERSHIP_REMOVED
+        || action == BusinessAuditAction.ROSTER_MEMBERSHIP_TRANSFERRED;
   }
 
   private static String normalizeJustification(String value) {

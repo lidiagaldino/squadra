@@ -13,6 +13,7 @@ import br.com.squadra.application.championship.InsufficientChampionshipPermissio
 import br.com.squadra.application.championship.InvalidMembershipPreconditionException;
 import br.com.squadra.application.championship.LocalIdentityNotProvisionedException;
 import br.com.squadra.application.championship.MissingMembershipPreconditionException;
+import br.com.squadra.application.roster.ManageChampionshipRosters;
 import br.com.squadra.domain.athlete.Athlete;
 import br.com.squadra.domain.athlete.InvalidAthleteException;
 import br.com.squadra.domain.athlete.InvalidAthleteQueryException;
@@ -24,6 +25,7 @@ import jakarta.ws.rs.core.UriBuilder;
 import jakarta.ws.rs.core.UriInfo;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.hibernate.StaleStateException;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,10 +36,11 @@ class ChampionshipAthleteResourceUnitTest {
   private final UUID championshipId = UUID.randomUUID();
   private final UUID athleteId = UUID.randomUUID();
   private final ManageChampionshipAthletes useCase = mock(ManageChampionshipAthletes.class);
+  private final ManageChampionshipRosters rosters = mock(ManageChampionshipRosters.class);
   private final SecurityIdentity identity = mock(SecurityIdentity.class);
   private final ChampionshipAthleteResource resource =
       new ChampionshipAthleteResource(
-          useCase, identity, new com.fasterxml.jackson.databind.ObjectMapper());
+          useCase, rosters, identity, new com.fasterxml.jackson.databind.ObjectMapper());
 
   @BeforeEach
   void setUp() {
@@ -47,6 +50,8 @@ class ChampionshipAthleteResourceUnitTest {
   @Test
   void servesAthleteCrudResponsesWithCommittedEtagsAndNoStore() {
     Athlete athlete = athlete("Ana Souza", 3);
+    when(rosters.currentAssociations(championshipId, List.of(athleteId)))
+        .thenReturn(Uni.createFrom().item(Map.of()));
     var queryParams = new MultivaluedHashMap<String, String>();
     queryParams.add("q", "ana");
     UriInfo listUri = mock(UriInfo.class);
