@@ -2153,3 +2153,384 @@ test("team administration uses real categories, counts and independent permissio
   expect(directBackendRequests).toEqual([]);
   expect(championshipId).toMatch(/^[0-9a-f-]{36}$/i);
 });
+
+test("athlete registration, duplicate confirmation and MANAGE_ATHLETES use real APIs", async ({
+  browser,
+  page,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const suffix = Date.now();
+  const ownerEmail = `i042-owner-${suffix}@squadra.test`;
+  const ownerPassword = "SquadraE2e!2026AthleteOwner";
+  const collaboratorEmail = `i042-collaborator-${suffix}@squadra.test`;
+  const collaboratorPassword = "SquadraE2e!2026AthleteCollaborator";
+  const directBackendRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).port === "8081")
+      directBackendRequests.push(request.url());
+  });
+
+  await registerOrganizer(page, ownerEmail, ownerPassword);
+  const championshipName = `I04.2 Atletas ${suffix}`;
+  await page.goto("/championships/new");
+  await page.getByLabel("Nome do campeonato *").fill(championshipName);
+  await page.getByRole("button", { name: "Criar campeonato" }).click();
+  const detailsLink = page.getByRole("link", {
+    name: "Ver detalhes do campeonato",
+  });
+  const detailsPath = await detailsLink.getAttribute("href");
+  expect(detailsPath).toMatch(/^\/championships\/[0-9a-f-]{36}$/i);
+  await detailsLink.click();
+  const athletesPath = `${detailsPath}/athletes`;
+
+  const collaboratorContext = await browser.newContext();
+  const collaboratorPage = await collaboratorContext.newPage();
+  collaboratorPage.on("request", (request) => {
+    if (new URL(request.url()).port === "8081")
+      directBackendRequests.push(request.url());
+  });
+  await registerOrganizer(
+    collaboratorPage,
+    collaboratorEmail,
+    collaboratorPassword,
+  );
+  const { details: accountMenu, identifier: collaboratorId } =
+    await openAccountAndReadIdentifier(collaboratorPage, 390);
+  await accountMenu.locator("summary").click();
+
+  await page.goto(`${detailsPath}/collaborators/invite`);
+  await page.getByLabel("Identificador Squadra *").fill(collaboratorId);
+  await page.getByRole("button", { name: "Enviar convite" }).click();
+  await expect(
+    page.getByText("Convite enviado", { exact: true }),
+  ).toBeVisible();
+  await collaboratorPage.goto("/dashboard");
+  await collaboratorPage.getByRole("link", { name: "Ver convite" }).click();
+  await collaboratorPage
+    .getByRole("button", { name: "Aceitar convite" })
+    .click();
+  await collaboratorPage
+    .getByRole("link", { name: "Acessar campeonato" })
+    .click();
+  await expect(collaboratorPage).toHaveURL(new RegExp(`${detailsPath}$`));
+  await collaboratorPage.goto(athletesPath);
+  await expect(
+    collaboratorPage.getByRole("heading", { name: "Atletas", exact: true }),
+  ).toBeVisible();
+  await expect(
+    collaboratorPage.getByRole("link", { name: "Cadastrar atleta" }),
+  ).toHaveCount(0);
+  await collaboratorPage.goto("about:blank");
+  await collaboratorPage.goto(`${athletesPath}/new`);
+  await expect(collaboratorPage).toHaveURL(new RegExp(`${athletesPath}/new$`));
+  await expect(
+    collaboratorPage.getByText("Acesso somente para leitura", { exact: true }),
+  ).toBeVisible();
+
+  await page.goto(`${detailsPath}/collaborators`);
+  const memberCard = page
+    .locator('[data-slot="card"]')
+    .filter({ hasText: collaboratorId });
+  const permissionsHref = await memberCard
+    .getByRole("link", { name: "Editar permissões" })
+    .getAttribute("href");
+  expect(permissionsHref).not.toBeNull();
+  const siteOrigin = new URL(page.url()).origin;
+  await page.goto("about:blank");
+  await page.goto(new URL(permissionsHref as string, siteOrigin).toString(), {
+    waitUntil: "domcontentloaded",
+  });
+  await expect(page).toHaveURL(
+    new RegExp(`${detailsPath}/collaborators/${collaboratorId}/permissions$`),
+  );
+  const manageAthletes = page.getByRole("checkbox", {
+    name: /Gerenciar atletas e elencos/,
+  });
+  await expect(manageAthletes).toBeVisible();
+  await manageAthletes.check();
+  await page
+    .getByLabel("Justificativa *")
+    .fill("Autorizar administração de atletas");
+  await page.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect(
+    page.getByText("Permissões atualizadas.", { exact: true }),
+  ).toBeVisible();
+
+  await page.goto("/auth/logout");
+  await login(page, { email: ownerEmail, password: ownerPassword });
+  await collaboratorPage.goto("/auth/logout");
+  await login(collaboratorPage, {
+    email: collaboratorEmail,
+    password: collaboratorPassword,
+  });
+  await collaboratorPage.goto(athletesPath);
+  await expect(
+    collaboratorPage.getByRole("link", { name: "Cadastrar atleta" }),
+  ).toBeVisible();
+
+  await mkdir(join(testInfo.outputDir, "i04.2"), { recursive: true });
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    await collaboratorPage.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(collaboratorPage, width);
+    await checkA11y(collaboratorPage, `I04.2 athletes listing ${width}px`);
+    await collaboratorPage.screenshot({
+      path: join(testInfo.outputDir, "i04.2", `athletes-list-${width}.png`),
+      fullPage: true,
+    });
+  }
+
+  const athleteName = `Atleta E2E ${suffix}`;
+  await collaboratorPage.setViewportSize({ width: 390, height: 844 });
+  await collaboratorPage.goto(`${athletesPath}/new`);
+  await expect(
+    collaboratorPage.getByRole("heading", {
+      name: "Cadastrar atleta",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await checkA11y(collaboratorPage, "I04.2 athlete registration form");
+  const fullName = collaboratorPage.getByLabel("Nome completo *");
+  await tabUntilFocused(collaboratorPage, fullName);
+  await fullName.fill(athleteName);
+  await collaboratorPage
+    .getByLabel("Justificativa *")
+    .fill("Cadastro manual no campeonato");
+  await collaboratorPage.screenshot({
+    path: join(testInfo.outputDir, "i04.2", "athlete-form-390.png"),
+    fullPage: true,
+  });
+  await collaboratorPage.setViewportSize({ width: 1440, height: 900 });
+  await expectNoHorizontalOverflow(collaboratorPage, 1440);
+  await collaboratorPage.screenshot({
+    path: join(testInfo.outputDir, "i04.2", "athlete-form-1440.png"),
+    fullPage: true,
+  });
+  await collaboratorPage
+    .getByRole("button", { name: "Cadastrar atleta" })
+    .click();
+  await expect(
+    collaboratorPage.getByText("Atleta cadastrada.", { exact: true }),
+  ).toBeVisible();
+  await collaboratorPage.getByRole("link", { name: "Ver cadastro" }).click();
+  await expect(
+    collaboratorPage.getByRole("heading", { name: athleteName }),
+  ).toBeVisible();
+  await expect(
+    collaboratorPage.getByText(
+      "Sem vínculo ativo com equipe neste campeonato.",
+    ),
+  ).toBeVisible();
+  await collaboratorPage.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalOverflow(collaboratorPage, 390);
+  await checkA11y(collaboratorPage, "I04.2 athlete details");
+  await collaboratorPage.screenshot({
+    path: join(testInfo.outputDir, "i04.2", "athlete-details-390.png"),
+    fullPage: true,
+  });
+  await collaboratorPage.setViewportSize({ width: 1440, height: 900 });
+  await collaboratorPage.screenshot({
+    path: join(testInfo.outputDir, "i04.2", "athlete-details-1440.png"),
+    fullPage: true,
+  });
+
+  await collaboratorPage.setViewportSize({ width: 390, height: 844 });
+  await collaboratorPage.goto(`${athletesPath}/new`);
+  await expect(
+    collaboratorPage.getByRole("heading", {
+      name: "Cadastrar atleta",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await collaboratorPage.getByLabel("Nome completo *").fill(athleteName);
+  await collaboratorPage
+    .getByLabel("Justificativa *")
+    .fill("Revisão de nome equivalente");
+  await collaboratorPage
+    .getByRole("button", { name: "Cadastrar atleta" })
+    .click();
+  await expect(
+    collaboratorPage.getByRole("alert", {
+      name: "Possível cadastro duplicado",
+    }),
+  ).toContainText(
+    "Encontramos uma atleta com nome equivalente neste campeonato.",
+  );
+  await expect(
+    collaboratorPage.getByRole("link", { name: "Utilizar cadastro existente" }),
+  ).toBeVisible();
+  await collaboratorPage.screenshot({
+    path: join(testInfo.outputDir, "i04.2", "athlete-duplicate-390.png"),
+    fullPage: true,
+  });
+  await checkA11y(collaboratorPage, "I04.2 potential duplicate confirmation");
+  await collaboratorPage
+    .getByRole("button", { name: "Confirmar que é outra atleta" })
+    .click();
+  await expect(
+    collaboratorPage.getByText("Atleta cadastrada.", { exact: true }),
+  ).toBeVisible();
+  await collaboratorPage.getByRole("link", { name: "Ver cadastro" }).click();
+  await expect(collaboratorPage).toHaveURL(
+    new RegExp(`${detailsPath}/athletes/[0-9a-f-]{36}$`, "i"),
+  );
+  const secondAthletePath = collaboratorPage.url();
+  const secondAthleteId = secondAthletePath.split("/").at(-1) as string;
+  expect(secondAthleteId).toMatch(/^[0-9a-f-]{36}$/i);
+
+  await collaboratorPage.goto(athletesPath);
+  await expect(
+    collaboratorPage.getByRole("link", { name: athleteName, exact: true }),
+  ).toHaveCount(2);
+  await collaboratorPage.setViewportSize({ width: 390, height: 844 });
+  await checkA11y(collaboratorPage, "I04.2 populated athlete listing mobile");
+  await collaboratorPage.screenshot({
+    path: join(testInfo.outputDir, "i04.2", "athletes-list-populated-390.png"),
+    fullPage: true,
+  });
+  await collaboratorPage.setViewportSize({ width: 1440, height: 900 });
+  await checkA11y(collaboratorPage, "I04.2 populated athlete listing desktop");
+  await collaboratorPage.screenshot({
+    path: join(testInfo.outputDir, "i04.2", "athletes-list-populated-1440.png"),
+    fullPage: true,
+  });
+
+  await collaboratorPage.goto("/auth/logout");
+  await login(collaboratorPage, {
+    email: collaboratorEmail,
+    password: collaboratorPassword,
+  });
+  await collaboratorPage.goto(athletesPath);
+  const search = collaboratorPage.getByLabel("Buscar atleta");
+  await tabUntilFocused(collaboratorPage, search);
+  await search.fill(athleteName);
+  await collaboratorPage.keyboard.press("Enter");
+  const matchingLinks = collaboratorPage.getByRole("link", {
+    name: athleteName,
+    exact: true,
+  });
+  await expect(matchingLinks).toHaveCount(2);
+  await matchingLinks.first().click();
+  await expect(collaboratorPage).toHaveURL(
+    new RegExp(`${detailsPath}/athletes/[0-9a-f-]{36}$`, "i"),
+  );
+  const firstAthletePath = collaboratorPage.url();
+  const editPath = `${firstAthletePath}/edit`;
+  const concurrentPage = await collaboratorContext.newPage();
+  await concurrentPage.goto(editPath);
+  await collaboratorPage.goto(editPath);
+  const editedName = `${athleteName} Editada`;
+  await collaboratorPage.getByLabel("Nome completo *").fill(editedName);
+  await collaboratorPage
+    .getByLabel("Justificativa *")
+    .fill("Corrigir nome cadastrado");
+  await collaboratorPage
+    .getByRole("button", { name: "Salvar alterações" })
+    .click();
+  await expect(
+    collaboratorPage.getByText("Cadastro atualizado.", { exact: true }),
+  ).toBeVisible();
+  const staleName = `${athleteName} Concorrente`;
+  await concurrentPage.getByLabel("Nome completo *").fill(staleName);
+  await concurrentPage
+    .getByLabel("Justificativa *")
+    .fill("Resolver alteração concorrente");
+  await concurrentPage
+    .getByRole("button", { name: "Salvar alterações" })
+    .click();
+  await expect(
+    concurrentPage
+      .locator('[role="alert"]')
+      .filter({ hasText: "O cadastro foi alterado por outra pessoa" }),
+  ).toHaveCount(1);
+  await expect(concurrentPage.getByLabel("Nome completo *")).toHaveValue(
+    staleName,
+  );
+  await concurrentPage
+    .getByRole("button", { name: "Manter minha edição e usar a versão atual" })
+    .click();
+  await concurrentPage
+    .getByRole("button", { name: "Salvar alterações" })
+    .click();
+  await expect(
+    concurrentPage.getByText("Cadastro atualizado.", { exact: true }),
+  ).toBeVisible();
+  await concurrentPage.close();
+
+  await collaboratorPage.goto("/auth/logout");
+  await login(collaboratorPage, {
+    email: collaboratorEmail,
+    password: collaboratorPassword,
+  });
+  await collaboratorPage.goto(firstAthletePath);
+  await collaboratorPage.getByRole("button", { name: "Excluir" }).click();
+  await collaboratorPage.setViewportSize({ width: 390, height: 844 });
+  const removalDialog = collaboratorPage.getByRole("dialog", {
+    name: "Excluir atleta?",
+  });
+  await checkA11y(collaboratorPage, "I04.2 athlete deletion confirmation");
+  await collaboratorPage.screenshot({
+    path: join(testInfo.outputDir, "i04.2", "athlete-removal-390.png"),
+    fullPage: true,
+  });
+  await removalDialog
+    .getByLabel("Justificativa *")
+    .fill("Excluir cadastro manual de teste");
+  const removeButton = removalDialog.getByRole("button", {
+    name: "Confirmar exclusão",
+  });
+  await tabUntilFocused(collaboratorPage, removeButton);
+  await collaboratorPage.keyboard.press("Enter");
+  await expect(removalDialog.getByRole("status")).toContainText(
+    "Atleta excluída permanentemente.",
+  );
+  await removalDialog.getByRole("button", { name: "Fechar" }).click();
+  await expect(collaboratorPage).toHaveURL(athletesPath);
+  await expect(
+    collaboratorPage.getByRole("link", { name: athleteName, exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    collaboratorPage.getByRole("link", { name: staleName, exact: true }),
+  ).toHaveCount(0);
+
+  await page.goto("/auth/logout");
+  await login(page, { email: ownerEmail, password: ownerPassword });
+  await page.goto(`${detailsPath}/collaborators/${collaboratorId}/permissions`);
+  await page
+    .getByRole("checkbox", { name: /Gerenciar atletas e elencos/ })
+    .uncheck();
+  await page
+    .getByLabel("Justificativa *")
+    .fill("Revogar administração de atletas");
+  await page.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect(
+    page.getByText("Permissões atualizadas.", { exact: true }),
+  ).toBeVisible();
+  await collaboratorPage.goto(`${athletesPath}/new`, {
+    waitUntil: "domcontentloaded",
+  });
+  await expect(
+    collaboratorPage.getByText("Acesso somente para leitura", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    collaboratorPage.getByRole("button", { name: "Cadastrar atleta" }),
+  ).toHaveCount(0);
+  await collaboratorPage.goto(`${athletesPath}/${secondAthleteId}/edit`);
+  await expect(
+    collaboratorPage.getByText("Acesso somente para leitura", { exact: true }),
+  ).toBeVisible();
+
+  const outsiderContext = await browser.newContext();
+  const outsiderPage = await outsiderContext.newPage();
+  await registerOrganizer(
+    outsiderPage,
+    `i042-outsider-${suffix}@squadra.test`,
+    "SquadraE2e!2026AthleteOutsider",
+  );
+  await outsiderPage.goto(`${athletesPath}/${secondAthleteId}`);
+  await expect(
+    outsiderPage.getByRole("heading", { name: "Esta página não existe" }),
+  ).toBeVisible();
+  await outsiderContext.close();
+  await collaboratorContext.close();
+  expect(directBackendRequests).toEqual([]);
+});

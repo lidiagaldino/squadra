@@ -16,6 +16,7 @@ export type PermissionFormValues = {
   editChampionship: boolean;
   manageCategories: boolean;
   manageTeams: boolean;
+  manageAthletes: boolean;
   justification: string;
 };
 
@@ -52,11 +53,13 @@ export async function updateCollaboratorPermissionsAction(
   const editChampionship = formData.get("editChampionship") === "on";
   const manageCategories = formData.get("manageCategories") === "on";
   const manageTeams = formData.get("manageTeams") === "on";
+  const manageAthletes = formData.get("manageAthletes") === "on";
   const justification = String(formData.get("justification") ?? "");
   const values = {
     editChampionship,
     manageCategories,
     manageTeams,
+    manageAthletes,
     justification,
   };
   if (
@@ -90,10 +93,7 @@ export async function updateCollaboratorPermissionsAction(
     if (editChampionship) permissions.push("EDIT_CHAMPIONSHIP");
     if (manageCategories) permissions.push("MANAGE_CATEGORIES");
     if (manageTeams) permissions.push("MANAGE_TEAMS");
-    // I04.2 adds the visible control; preserve the new grant until then.
-    if (current.member.permissions.includes("MANAGE_ATHLETES")) {
-      permissions.push("MANAGE_ATHLETES");
-    }
+    if (manageAthletes) permissions.push("MANAGE_ATHLETES");
     const result = await replaceChampionshipMemberPermissions(
       championshipId,
       memberUserId,

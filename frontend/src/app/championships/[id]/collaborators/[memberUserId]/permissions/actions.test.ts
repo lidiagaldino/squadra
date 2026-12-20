@@ -240,7 +240,7 @@ describe("collaborator permission server action", () => {
     );
   });
 
-  it("preserves MANAGE_ATHLETES while the current permission form has no control for it", async () => {
+  it("grants and revokes MANAGE_ATHLETES independently through the owner permission action", async () => {
     const athleteManager = {
       ...member,
       permissions: ["MANAGE_ATHLETES"] as ["MANAGE_ATHLETES"],
@@ -261,7 +261,7 @@ describe("collaborator permission server action", () => {
       { kind: "idle", version: 5 },
       form({
         version: "5",
-        manageTeams: "on",
+        manageAthletes: "on",
         justification: "Responsabilidade por equipes",
       }),
     );
@@ -270,8 +270,34 @@ describe("collaborator permission server action", () => {
       championshipId,
       memberId,
       5,
-      ["MANAGE_TEAMS", "MANAGE_ATHLETES"],
+      ["MANAGE_ATHLETES"],
       "Responsabilidade por equipes",
+    );
+  });
+
+  it("removes MANAGE_ATHLETES when the owner clears its checkbox", async () => {
+    const athleteManager = {
+      ...member,
+      permissions: ["MANAGE_ATHLETES"] as ["MANAGE_ATHLETES"],
+      effectivePermissions: ["READ_CHAMPIONSHIP", "MANAGE_ATHLETES"] as [
+        "READ_CHAMPIONSHIP",
+        "MANAGE_ATHLETES",
+      ],
+    };
+    fetchMemberMock.mockResolvedValue({ member: athleteManager, etag: '"5"' });
+    replacePermissionsMock.mockResolvedValue({ member, etag: '"6"' });
+    await updateCollaboratorPermissionsAction(
+      championshipId,
+      memberId,
+      { kind: "idle", version: 5 },
+      form({ version: "5", justification: "Retirar administração de atletas" }),
+    );
+    expect(replacePermissionsMock).toHaveBeenCalledWith(
+      championshipId,
+      memberId,
+      5,
+      [],
+      "Retirar administração de atletas",
     );
   });
 });

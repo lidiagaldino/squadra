@@ -150,6 +150,8 @@ describe("organizer collaboration components", () => {
     expect(html).toContain("Gerenciar categorias");
     expect(html).toContain('name="manageTeams"');
     expect(html).toContain("Gerenciar equipes");
+    expect(html).toContain('name="manageAthletes"');
+    expect(html).toContain("Gerenciar atletas e elencos");
     expect(html).toContain('name="justification"');
     expect(html).toContain('required=""');
     expect(html).toContain("0 / 500");
