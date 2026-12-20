@@ -16,10 +16,15 @@ public final class BusinessAuditEventEntityMapper {
     entity.resourceType = event.resourceType();
     entity.resourceId = event.resourceId();
     entity.action = event.action().name();
-    Map<String, Object> beforeAfter = new LinkedHashMap<>();
-    beforeAfter.put("before", snapshot(event.nameBefore()));
-    beforeAfter.put("after", snapshot(event.nameAfter()));
-    entity.beforeAfter = beforeAfter;
+    if (!event.changedFields().isEmpty()) {
+      entity.beforeAfter =
+          Map.of("changedFields", event.changedFields().stream().sorted().toList());
+    } else {
+      Map<String, Object> beforeAfter = new LinkedHashMap<>();
+      beforeAfter.put("before", snapshot(event.nameBefore()));
+      beforeAfter.put("after", snapshot(event.nameAfter()));
+      entity.beforeAfter = beforeAfter;
+    }
     entity.justification = event.justification();
     entity.occurredAt = event.occurredAt();
     return entity;

@@ -1,0 +1,34 @@
+package br.com.squadra.resources.v1;
+
+import br.com.squadra.domain.athlete.Athlete;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+public record AthleteResponse(
+    UUID id,
+    UUID championshipId,
+    String fullName,
+    Instant createdAt,
+    Instant updatedAt,
+    long version,
+    boolean publicRosterAuthorized,
+    List<AthleteAssociationResponse> currentAssociations) {
+
+  public AthleteResponse {
+    currentAssociations = List.copyOf(currentAssociations);
+  }
+
+  public static AthleteResponse from(Athlete athlete) {
+    // Associations and authorization persistence arrive in V012 and V013 respectively.
+    return new AthleteResponse(
+        athlete.id(),
+        athlete.championshipId(),
+        athlete.fullName(),
+        athlete.createdAt(),
+        athlete.updatedAt(),
+        athlete.version(),
+        false,
+        List.of());
+  }
+}

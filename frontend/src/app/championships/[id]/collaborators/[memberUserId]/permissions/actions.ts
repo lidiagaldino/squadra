@@ -90,6 +90,10 @@ export async function updateCollaboratorPermissionsAction(
     if (editChampionship) permissions.push("EDIT_CHAMPIONSHIP");
     if (manageCategories) permissions.push("MANAGE_CATEGORIES");
     if (manageTeams) permissions.push("MANAGE_TEAMS");
+    // I04.2 adds the visible control; preserve the new grant until then.
+    if (current.member.permissions.includes("MANAGE_ATHLETES")) {
+      permissions.push("MANAGE_ATHLETES");
+    }
     const result = await replaceChampionshipMemberPermissions(
       championshipId,
       memberUserId,

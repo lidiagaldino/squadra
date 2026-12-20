@@ -2,6 +2,7 @@ package br.com.squadra.domain.access;
 
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 public record BusinessAuditEvent(
@@ -13,7 +14,31 @@ public record BusinessAuditEvent(
     String nameBefore,
     String nameAfter,
     String justification,
-    Instant occurredAt) {
+    Instant occurredAt,
+    Set<String> changedFields) {
+
+  public BusinessAuditEvent(
+      UUID id,
+      UUID championshipId,
+      UUID actorUserId,
+      UUID resourceId,
+      BusinessAuditAction action,
+      String nameBefore,
+      String nameAfter,
+      String justification,
+      Instant occurredAt) {
+    this(
+        id,
+        championshipId,
+        actorUserId,
+        resourceId,
+        action,
+        nameBefore,
+        nameAfter,
+        justification,
+        occurredAt,
+        Set.of());
+  }
 
   public BusinessAuditEvent {
     Objects.requireNonNull(id, "id is required");
@@ -22,11 +47,14 @@ public record BusinessAuditEvent(
     Objects.requireNonNull(resourceId, "resourceId is required");
     Objects.requireNonNull(action, "action is required");
     Objects.requireNonNull(occurredAt, "occurredAt is required");
-    if ((nameBefore == null && nameAfter == null)
-        || (isCreated(action) && nameBefore != null)
-        || (isDeleted(action) && nameAfter != null)
-        || (isUpdated(action)
-            && (nameBefore == null || nameAfter == null || nameBefore.equals(nameAfter)))) {
+    changedFields = changedFields == null ? Set.of() : Set.copyOf(changedFields);
+    if (isAthleteAction(action)
+        ? nameBefore != null || nameAfter != null || changedFields.isEmpty()
+        : (nameBefore == null && nameAfter == null)
+            || (isCreated(action) && nameBefore != null)
+            || (isDeleted(action) && nameAfter != null)
+            || (isUpdated(action)
+                && (nameBefore == null || nameAfter == null || nameBefore.equals(nameAfter)))) {
       throw new IllegalArgumentException("business audit event must describe an effective change");
     }
     justification = normalizeJustification(justification);
@@ -36,22 +64,32 @@ public record BusinessAuditEvent(
     return switch (action) {
       case CATEGORY_CREATED, CATEGORY_UPDATED, CATEGORY_DELETED -> "CATEGORY";
       case TEAM_CREATED, TEAM_UPDATED, TEAM_DELETED -> "TEAM";
+      case ATHLETE_CREATED, ATHLETE_UPDATED, ATHLETE_DELETED -> "ATHLETE";
     };
   }
 
   private static boolean isCreated(BusinessAuditAction action) {
     return action == BusinessAuditAction.CATEGORY_CREATED
-        || action == BusinessAuditAction.TEAM_CREATED;
+        || action == BusinessAuditAction.TEAM_CREATED
+        || action == BusinessAuditAction.ATHLETE_CREATED;
   }
 
   private static boolean isUpdated(BusinessAuditAction action) {
     return action == BusinessAuditAction.CATEGORY_UPDATED
-        || action == BusinessAuditAction.TEAM_UPDATED;
+        || action == BusinessAuditAction.TEAM_UPDATED
+        || action == BusinessAuditAction.ATHLETE_UPDATED;
   }
 
   private static boolean isDeleted(BusinessAuditAction action) {
     return action == BusinessAuditAction.CATEGORY_DELETED
-        || action == BusinessAuditAction.TEAM_DELETED;
+        || action == BusinessAuditAction.TEAM_DELETED
+        || action == BusinessAuditAction.ATHLETE_DELETED;
+  }
+
+  private static boolean isAthleteAction(BusinessAuditAction action) {
+    return action == BusinessAuditAction.ATHLETE_CREATED
+        || action == BusinessAuditAction.ATHLETE_UPDATED
+        || action == BusinessAuditAction.ATHLETE_DELETED;
   }
 
   private static String normalizeJustification(String value) {

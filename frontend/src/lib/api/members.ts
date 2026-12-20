@@ -18,12 +18,14 @@ const permissionSet = new Set([
   "EDIT_CHAMPIONSHIP",
   "MANAGE_CATEGORIES",
   "MANAGE_TEAMS",
+  "MANAGE_ATHLETES",
 ]);
 const effectivePermissionSet = new Set([
   "READ_CHAMPIONSHIP",
   "EDIT_CHAMPIONSHIP",
   "MANAGE_CATEGORIES",
   "MANAGE_TEAMS",
+  "MANAGE_ATHLETES",
 ]);
 const invitationStatusSet = new Set([
   "PENDING",
@@ -207,7 +209,8 @@ export async function replaceChampionshipMemberPermissions(
       (permission) =>
         permission !== "EDIT_CHAMPIONSHIP" &&
         permission !== "MANAGE_CATEGORIES" &&
-        permission !== "MANAGE_TEAMS",
+        permission !== "MANAGE_TEAMS" &&
+        permission !== "MANAGE_ATHLETES",
     )
   ) {
     throw new ChampionshipApiError("invalid");

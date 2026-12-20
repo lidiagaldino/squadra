@@ -77,7 +77,8 @@ function isChampionshipDetails(value: unknown): value is ChampionshipDetails {
         permission === "READ_CHAMPIONSHIP" ||
         permission === "EDIT_CHAMPIONSHIP" ||
         permission === "MANAGE_CATEGORIES" ||
-        permission === "MANAGE_TEAMS",
+        permission === "MANAGE_TEAMS" ||
+        permission === "MANAGE_ATHLETES",
     )
   );
 }

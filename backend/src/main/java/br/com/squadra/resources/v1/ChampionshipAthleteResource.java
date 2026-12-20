@@ -1,0 +1,268 @@
+package br.com.squadra.resources.v1;
+
+import br.com.squadra.application.athlete.AthleteFailure;
+import br.com.squadra.application.athlete.InvalidAthleteRequestException;
+import br.com.squadra.application.athlete.ManageChampionshipAthletes;
+import br.com.squadra.application.athlete.PotentialDuplicateAthleteException;
+import br.com.squadra.application.championship.ChampionshipNotFoundException;
+import br.com.squadra.application.championship.InsufficientChampionshipPermissionException;
+import br.com.squadra.application.championship.InvalidMembershipPreconditionException;
+import br.com.squadra.application.championship.LocalIdentityNotProvisionedException;
+import br.com.squadra.application.championship.MissingMembershipPreconditionException;
+import br.com.squadra.domain.athlete.InvalidAthleteException;
+import br.com.squadra.domain.athlete.InvalidAthleteQueryException;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.quarkus.security.identity.SecurityIdentity;
+import io.smallrye.mutiny.Uni;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import jakarta.persistence.OptimisticLockException;
+import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.HeaderParam;
+import jakarta.ws.rs.PATCH;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.UriInfo;
+import java.util.UUID;
+import org.hibernate.StaleStateException;
+
+@Path("/api/v1/championships/{championshipId}/athletes")
+@ApplicationScoped
+@Consumes(MediaType.APPLICATION_JSON)
+@Produces(MediaType.APPLICATION_JSON)
+public class ChampionshipAthleteResource {
+
+  private final ManageChampionshipAthletes athletes;
+  private final SecurityIdentity securityIdentity;
+  private final ObjectMapper objectMapper;
+
+  @Inject
+  public ChampionshipAthleteResource(
+      ManageChampionshipAthletes athletes,
+      SecurityIdentity securityIdentity,
+      ObjectMapper objectMapper) {
+    this.athletes = athletes;
+    this.securityIdentity = securityIdentity;
+    this.objectMapper = objectMapper;
+  }
+
+  @GET
+  public Uni<Response> list(
+      @PathParam("championshipId") String championshipId,
+      @QueryParam("limit") Integer limit,
+      @QueryParam("cursor") String cursor,
+      @QueryParam("q") String query,
+      @Context UriInfo uriInfo) {
+    if (securityIdentity.isAnonymous()) return Uni.createFrom().item(unauthenticated());
+    UUID parsed = parseUuid(championshipId);
+    if (parsed == null) return Uni.createFrom().item(notFound());
+    String searchQuery =
+        uriInfo.getQueryParameters().containsKey("q") ? (query == null ? "" : query) : null;
+    return athletes
+        .list(parsed, limit, cursor, searchQuery)
+        .map(page ->
+            Response.ok(AthleteListResponse.from(page)).header("Cache-Control", "no-store").build())
+        .onFailure()
+        .recoverWithItem(this::mapFailure);
+  }
+
+  @POST
+  public Uni<Response> create(
+      @PathParam("championshipId") String championshipId,
+      String requestBody,
+      @Context UriInfo uriInfo) {
+    if (securityIdentity.isAnonymous()) return Uni.createFrom().item(unauthenticated());
+    UUID parsed = parseUuid(championshipId);
+    if (parsed == null) return Uni.createFrom().item(notFound());
+    final AthleteCreateRequest request;
+    try {
+      request = AthleteCreateRequest.parse(objectMapper.readTree(requestBody));
+    } catch (JsonProcessingException | IllegalArgumentException exception) {
+      return Uni.createFrom().item(invalidRequest());
+    }
+    return athletes
+        .create(
+            parsed, request.fullName(), request.confirmEquivalentName(), request.justification())
+        .map(athlete -> {
+          AthleteResponse response = AthleteResponse.from(athlete);
+          return Response.created(
+                  uriInfo.getAbsolutePathBuilder().path(athlete.id().toString()).build())
+              .entity(response)
+              .header("ETag", ChampionshipDetailsResource.quoteVersion(athlete.version()))
+              .header("Cache-Control", "no-store")
+              .build();
+        })
+        .onFailure()
+        .recoverWithItem(this::mapFailure);
+  }
+
+  @GET
+  @Path("{athleteId}")
+  public Uni<Response> get(
+      @PathParam("championshipId") String championshipId,
+      @PathParam("athleteId") String athleteId) {
+    if (securityIdentity.isAnonymous()) return Uni.createFrom().item(unauthenticated());
+    UUID championship = parseUuid(championshipId);
+    UUID athlete = parseUuid(athleteId);
+    if (championship == null || athlete == null) return Uni.createFrom().item(notFound());
+    return athletes
+        .get(championship, athlete)
+        .map(value -> athleteResponse(value, 200))
+        .onFailure()
+        .recoverWithItem(this::mapFailure);
+  }
+
+  @PATCH
+  @Path("{athleteId}")
+  public Uni<Response> update(
+      @PathParam("championshipId") String championshipId,
+      @PathParam("athleteId") String athleteId,
+      @HeaderParam("If-Match") String ifMatch,
+      String requestBody) {
+    if (securityIdentity.isAnonymous()) return Uni.createFrom().item(unauthenticated());
+    UUID championship = parseUuid(championshipId);
+    UUID athlete = parseUuid(athleteId);
+    if (championship == null || athlete == null) return Uni.createFrom().item(notFound());
+    final AthletePatchRequest request;
+    try {
+      request = AthletePatchRequest.parse(objectMapper.readTree(requestBody));
+    } catch (JsonProcessingException | IllegalArgumentException exception) {
+      return Uni.createFrom().item(invalidRequest());
+    }
+    return athletes
+        .update(
+            championship,
+            athlete,
+            ifMatch,
+            request.fullName(),
+            request.confirmEquivalentName(),
+            request.justification())
+        .map(value -> athleteResponse(value, 200))
+        .onFailure()
+        .recoverWithItem(this::mapFailure);
+  }
+
+  @POST
+  @Path("{athleteId}/removal")
+  public Uni<Response> remove(
+      @PathParam("championshipId") String championshipId,
+      @PathParam("athleteId") String athleteId,
+      @HeaderParam("If-Match") String ifMatch,
+      String requestBody) {
+    if (securityIdentity.isAnonymous()) return Uni.createFrom().item(unauthenticated());
+    UUID championship = parseUuid(championshipId);
+    UUID athlete = parseUuid(athleteId);
+    if (championship == null || athlete == null) return Uni.createFrom().item(notFound());
+    final AthleteRemovalRequest request;
+    try {
+      request = AthleteRemovalRequest.parse(objectMapper.readTree(requestBody));
+    } catch (JsonProcessingException | IllegalArgumentException exception) {
+      return Uni.createFrom().item(invalidRequest());
+    }
+    return athletes
+        .delete(championship, athlete, ifMatch, request.justification())
+        .map(ignored -> Response.noContent().header("Cache-Control", "no-store").build())
+        .onFailure()
+        .recoverWithItem(this::mapFailure);
+  }
+
+  private Response athleteResponse(br.com.squadra.domain.athlete.Athlete athlete, int status) {
+    return Response.status(status)
+        .entity(AthleteResponse.from(athlete))
+        .header("ETag", ChampionshipDetailsResource.quoteVersion(athlete.version()))
+        .header("Cache-Control", "no-store")
+        .build();
+  }
+
+  private Response mapFailure(Throwable failure) {
+    if (failure instanceof LocalIdentityNotProvisionedException
+        || failure instanceof ChampionshipNotFoundException
+        || isAthleteFailure(failure, AthleteFailure.Code.NOT_FOUND)) {
+      return notFound();
+    }
+    if (failure instanceof InsufficientChampionshipPermissionException) {
+      return problem(403, "Acesso negado", "INSUFFICIENT_CHAMPIONSHIP_PERMISSION");
+    }
+    if (failure instanceof MissingMembershipPreconditionException) {
+      return problem(428, "Pré-condição obrigatória", "IF_MATCH_REQUIRED");
+    }
+    if (failure instanceof InvalidMembershipPreconditionException) {
+      return problem(400, "Pré-condição inválida", "IF_MATCH_INVALID");
+    }
+    if (isAthleteFailure(failure, AthleteFailure.Code.VERSION_STALE)
+        || isOptimisticLockFailure(failure)) {
+      return problem(412, "Pré-condição não atendida", "ATHLETE_VERSION_STALE");
+    }
+    if (failure instanceof PotentialDuplicateAthleteException duplicate) {
+      return Response.status(409)
+          .type("application/problem+json")
+          .header("Cache-Control", "no-store")
+          .entity(PotentialDuplicateAthleteProblem.from(duplicate))
+          .build();
+    }
+    if (isAthleteFailure(failure, AthleteFailure.Code.HAS_DEPENDENCIES)) {
+      return problem(409, "Atleta possui vínculos ou dependências", "ATHLETE_HAS_DEPENDENCIES");
+    }
+    if (failure instanceof InvalidAthleteException
+        || failure instanceof InvalidAthleteQueryException
+        || failure instanceof InvalidAthleteRequestException
+        || isAthleteFailure(failure, AthleteFailure.Code.INVALID_JUSTIFICATION)) {
+      return invalidRequest();
+    }
+    if (failure instanceof AthleteFailure) return invalidRequest();
+    if (failure instanceof IllegalArgumentException) return invalidRequest();
+    return problem(500, "Falha na gestão de atletas", "ATHLETE_OPERATION_FAILED");
+  }
+
+  private boolean isAthleteFailure(Throwable failure, AthleteFailure.Code code) {
+    return failure instanceof AthleteFailure athleteFailure && athleteFailure.code() == code;
+  }
+
+  private boolean isOptimisticLockFailure(Throwable failure) {
+    Throwable current = failure;
+    while (current != null) {
+      if (current instanceof OptimisticLockException || current instanceof StaleStateException) {
+        return true;
+      }
+      current = current.getCause();
+    }
+    return false;
+  }
+
+  private UUID parseUuid(String value) {
+    try {
+      UUID parsed = UUID.fromString(value);
+      return parsed.toString().equals(value) ? parsed : null;
+    } catch (IllegalArgumentException | NullPointerException exception) {
+      return null;
+    }
+  }
+
+  private Response unauthenticated() {
+    return problem(401, "Não autenticada", "UNAUTHENTICATED");
+  }
+
+  private Response notFound() {
+    return problem(404, "Atleta ou campeonato não encontrado", "ATHLETE_NOT_FOUND");
+  }
+
+  private Response invalidRequest() {
+    return problem(400, "Requisição inválida", "INVALID_ATHLETE_REQUEST");
+  }
+
+  private Response problem(int status, String title, String code) {
+    return Response.status(status)
+        .type("application/problem+json")
+        .header("Cache-Control", "no-store")
+        .entity(ProblemDetails.of(status, title, "Não foi possível concluir a operação.", code))
+        .build();
+  }
+}

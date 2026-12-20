@@ -25,7 +25,8 @@ class ChampionshipAccessTest {
             EffectiveChampionshipPermission.READ_CHAMPIONSHIP,
             EffectiveChampionshipPermission.EDIT_CHAMPIONSHIP,
             EffectiveChampionshipPermission.MANAGE_CATEGORIES,
-            EffectiveChampionshipPermission.MANAGE_TEAMS),
+            EffectiveChampionshipPermission.MANAGE_TEAMS,
+            EffectiveChampionshipPermission.MANAGE_ATHLETES),
         access.effectivePermissions());
   }
 
@@ -69,6 +70,23 @@ class ChampionshipAccessTest {
         categoryAccess.effectivePermissions());
     assertTrue(teamAccess.canManageTeams());
     assertFalse(teamAccess.canManageCategories());
+  }
+
+  @Test
+  void collaboratorAthleteGrantIsIndependentFromTeamAndCategoryAdministration() {
+    var access =
+        new ChampionshipAccess(
+            MembershipRole.COLLABORATOR, Set.of(MembershipPermission.MANAGE_ATHLETES));
+
+    assertTrue(access.canManageAthletes());
+    assertFalse(access.canManageTeams());
+    assertFalse(access.canManageCategories());
+    assertFalse(access.canEditChampionship());
+    assertEquals(
+        java.util.List.of(
+            EffectiveChampionshipPermission.READ_CHAMPIONSHIP,
+            EffectiveChampionshipPermission.MANAGE_ATHLETES),
+        access.effectivePermissions());
   }
 
   @Test

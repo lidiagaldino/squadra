@@ -171,6 +171,32 @@ describe("server-only championship member API", () => {
     });
   });
 
+  it("accepts the I04 athlete grant from backend permission responses", async () => {
+    const athleteManager = {
+      ...member,
+      permissions: ["MANAGE_ATHLETES"],
+      effectivePermissions: ["READ_CHAMPIONSHIP", "MANAGE_ATHLETES"],
+      version: 1,
+    };
+    authorizedFetchMock.mockResolvedValue(
+      response(athleteManager, { ETag: '"1"' }),
+    );
+
+    const result = await replaceChampionshipMemberPermissions(
+      championshipId,
+      memberId,
+      0,
+      ["MANAGE_ATHLETES"],
+      "Autorização para atletas",
+    );
+
+    expect(result.member.permissions).toEqual(["MANAGE_ATHLETES"]);
+    expect(result.member.effectivePermissions).toEqual([
+      "READ_CHAMPIONSHIP",
+      "MANAGE_ATHLETES",
+    ]);
+  });
+
   it("creates and lists invitations and cancels through the approved contracts", async () => {
     authorizedFetchMock
       .mockResolvedValueOnce(response(invitation))

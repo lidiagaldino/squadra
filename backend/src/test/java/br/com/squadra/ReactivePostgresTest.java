@@ -40,10 +40,10 @@ class ReactivePostgresTest {
   }
 
   @Test
-  void appliesIncrementalFoundationChampionshipInvitationCategoryAndTeamMigrations() {
+  void appliesIncrementalFoundationChampionshipInvitationCategoryTeamAndAthleteMigrations() {
     var appliedMigrations = flyway.info().applied();
 
-    assertEquals(10, appliedMigrations.length);
+    assertEquals(11, appliedMigrations.length);
     assertEquals("001", appliedMigrations[0].getVersion().getVersion());
     assertEquals("bootstrap", appliedMigrations[0].getDescription());
     assertEquals("002", appliedMigrations[1].getVersion().getVersion());
@@ -64,5 +64,7 @@ class ReactivePostgresTest {
     assertEquals("create categories and business audit", appliedMigrations[8].getDescription());
     assertEquals("010", appliedMigrations[9].getVersion().getVersion());
     assertEquals("create teams", appliedMigrations[9].getDescription());
+    assertEquals("011", appliedMigrations[10].getVersion().getVersion());
+    assertEquals("create athletes", appliedMigrations[10].getDescription());
   }
 }

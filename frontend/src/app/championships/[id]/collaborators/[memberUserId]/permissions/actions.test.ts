@@ -239,4 +239,39 @@ describe("collaborator permission server action", () => {
       "Apoio na gestão de equipes",
     );
   });
+
+  it("preserves MANAGE_ATHLETES while the current permission form has no control for it", async () => {
+    const athleteManager = {
+      ...member,
+      permissions: ["MANAGE_ATHLETES"] as ["MANAGE_ATHLETES"],
+      effectivePermissions: ["READ_CHAMPIONSHIP", "MANAGE_ATHLETES"] as [
+        "READ_CHAMPIONSHIP",
+        "MANAGE_ATHLETES",
+      ],
+    };
+    fetchMemberMock.mockResolvedValue({ member: athleteManager, etag: '"5"' });
+    replacePermissionsMock.mockResolvedValue({
+      member: athleteManager,
+      etag: '"6"',
+    });
+
+    await updateCollaboratorPermissionsAction(
+      championshipId,
+      memberId,
+      { kind: "idle", version: 5 },
+      form({
+        version: "5",
+        manageTeams: "on",
+        justification: "Responsabilidade por equipes",
+      }),
+    );
+
+    expect(replacePermissionsMock).toHaveBeenCalledWith(
+      championshipId,
+      memberId,
+      5,
+      ["MANAGE_TEAMS", "MANAGE_ATHLETES"],
+      "Responsabilidade por equipes",
+    );
+  });
 });

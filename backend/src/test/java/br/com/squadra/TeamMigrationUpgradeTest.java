@@ -28,6 +28,7 @@ class TeamMigrationUpgradeTest {
     UUID collaborator = UUID.randomUUID();
     UUID championship = UUID.randomUUID();
     UUID category = UUID.randomUUID();
+    UUID athlete = UUID.randomUUID();
     UUID auditEvent = UUID.randomUUID();
 
     try {
@@ -117,6 +118,26 @@ class TeamMigrationUpgradeTest {
                     + championship
                     + "' AND permission_code='MANAGE_TEAMS'"));
         assertEquals(
+            0L,
+            scalar(
+                statement,
+                "SELECT count(*) FROM championship_member_permissions WHERE championship_id='"
+                    + championship
+                    + "' AND permission_code='MANAGE_ATHLETES'"));
+        statement.execute(
+            "INSERT INTO championship_member_permissions (championship_id,user_id,permission_code) VALUES ('"
+                + championship
+                + "','"
+                + collaborator
+                + "','MANAGE_ATHLETES')");
+        assertEquals(
+            1L,
+            scalar(
+                statement,
+                "SELECT count(*) FROM championship_member_permissions WHERE championship_id='"
+                    + championship
+                    + "' AND permission_code='MANAGE_ATHLETES'"));
+        assertEquals(
             1L, scalar(statement, "SELECT count(*) FROM categories WHERE id='" + category + "'"));
         assertEquals(
             1L,
@@ -131,6 +152,21 @@ class TeamMigrationUpgradeTest {
                 + "','"
                 + category
                 + "','Legacy team','legacy team',now(),now())");
+        statement.execute(
+            "INSERT INTO athletes (id,championship_id,full_name,canonical_name,created_at,updated_at) VALUES ('"
+                + athlete
+                + "','"
+                + championship
+                + "','Legacy athlete','legacy athlete',now(),now())");
+        assertEquals(
+            1L,
+            scalar(
+                statement,
+                "SELECT count(*) FROM athletes WHERE id='"
+                    + athlete
+                    + "' AND championship_id='"
+                    + championship
+                    + "'"));
         assertEquals(
             1L,
             scalar(

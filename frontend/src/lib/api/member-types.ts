@@ -2,12 +2,14 @@ export type ChampionshipMemberRole = "OWNER" | "COLLABORATOR";
 export type ChampionshipMemberPermission =
   | "EDIT_CHAMPIONSHIP"
   | "MANAGE_CATEGORIES"
-  | "MANAGE_TEAMS";
+  | "MANAGE_TEAMS"
+  | "MANAGE_ATHLETES";
 export type EffectiveMemberPermission =
   | "READ_CHAMPIONSHIP"
   | "EDIT_CHAMPIONSHIP"
   | "MANAGE_CATEGORIES"
-  | "MANAGE_TEAMS";
+  | "MANAGE_TEAMS"
+  | "MANAGE_ATHLETES";
 
 export type ChampionshipMember = {
   userId: string;

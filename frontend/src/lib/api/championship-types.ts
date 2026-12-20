@@ -13,7 +13,8 @@ export type ChampionshipPermission =
   | "READ_CHAMPIONSHIP"
   | "EDIT_CHAMPIONSHIP"
   | "MANAGE_CATEGORIES"
-  | "MANAGE_TEAMS";
+  | "MANAGE_TEAMS"
+  | "MANAGE_ATHLETES";
 
 export type ChampionshipPage = {
   items: ChampionshipListItem[];
