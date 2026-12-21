@@ -9,7 +9,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
       DB_REACTIVE_URL: postgresql://postgres:5432/squadra
       DB_JDBC_URL: jdbc:postgresql://postgres:5432/squadra
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     expose:
       - "8081"
     depends_on:

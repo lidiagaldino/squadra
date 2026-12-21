@@ -1,0 +1,47 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+        auth:
+          authenticator: basic_auth/server
+        tls:
+          cert_file: /etc/otelcol-contrib/certs/server.crt
+          key_file: /etc/otelcol-contrib/certs/server.key
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  basic_auth/server:
+    htpasswd:
+      inline: ${env:SQUADRA_E2E_OTEL_HTPASSWD_ENTRY}
+
+processors:
+  transform/sanitize:
+    error_mode: propagate
+    trace_statements:
+      - context: resource
+        statements:
+          - keep_keys(attributes, ["service.name", "service.version", "deployment.environment.name"])
+      - context: span
+        statements:
+          - keep_keys(span.attributes, ["http.route", "http.request.method", "http.method", "http.response.status_code", "http.status_code", "db.system", "db.system.name", "db.operation", "db.operation.name", "rpc.system", "rpc.service", "rpc.method", "error.type"])
+          - replace_pattern(span.name, "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) .*$", "$1 {route}")
+          - replace_pattern(span.name, "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "{id}")
+          - replace_pattern(span.name, "\\?.*$", "?")
+          - set(span.status.message, "")
+      - context: spanevent
+        statements:
+          - keep_keys(spanevent.attributes, [])
+
+exporters:
+  debug:
+    verbosity: detailed
+
+service:
+  extensions: [health_check, basic_auth/server]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [transform/sanitize]
+      exporters: [debug]

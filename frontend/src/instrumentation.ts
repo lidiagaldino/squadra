@@ -8,7 +8,7 @@ export async function register() {
     );
 
     registerOTel({
-      serviceName: "squadra-web",
+      serviceName: process.env.OTEL_SERVICE_NAME ?? "squadra-web",
       instrumentationConfig: {
         fetch: {
           propagateContextUrls: [

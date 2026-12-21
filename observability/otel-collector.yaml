@@ -12,18 +12,21 @@ exporters:
 
 processors:
   transform/sanitize:
-    error_mode: ignore
+    error_mode: propagate
     trace_statements:
       - context: resource
         statements:
-          - delete_key(attributes, "host.name")
+          - keep_keys(attributes, ["service.name", "service.version", "deployment.environment.name"])
       - context: span
         statements:
-          - delete_key(span.attributes, "http.target")
-          - delete_key(span.attributes, "http.url")
-          - delete_key(span.attributes, "url.full")
-          - delete_key(span.attributes, "url.path")
-          - delete_key(span.attributes, "url.query")
+          - keep_keys(span.attributes, ["http.route", "http.request.method", "http.method", "http.response.status_code", "http.status_code", "db.system", "db.system.name", "db.operation", "db.operation.name", "rpc.system", "rpc.service", "rpc.method", "error.type"])
+          - replace_pattern(span.name, "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) .*$", "$1 {route}")
+          - replace_pattern(span.name, "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "{id}")
+          - replace_pattern(span.name, "\\?.*$", "?")
+          - set(span.status.message, "")
+      - context: spanevent
+        statements:
+          - keep_keys(spanevent.attributes, [])
 
 extensions:
   health_check:

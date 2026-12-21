@@ -1,5 +1,11 @@
 import "server-only";
-import { context, propagation } from "@opentelemetry/api";
+import {
+  context,
+  propagation,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+} from "@opentelemetry/api";
 import { ChampionshipApiError } from "@/lib/http/api-error";
 import { auth0 } from "@/lib/server/auth/auth0";
 
@@ -91,33 +97,46 @@ export async function quarkusFetch(
     }
   }
 
-  const traceHeaders: Record<string, string> = {};
-  propagation.inject(context.active(), traceHeaders);
-  for (const [name, value] of Object.entries(traceHeaders)) {
-    if (name.toLowerCase() === "traceparent") headers.set(name, value);
-    if (
-      name.toLowerCase() === "tracestate" &&
-      value.length <= 512 &&
-      !/[\r\n]/u.test(value)
-    ) {
-      headers.set(name, value);
-    }
-  }
+  const tracer = trace.getTracer("squadra.server.quarkus-client");
+  return tracer.startActiveSpan(
+    "quarkus.request",
+    {
+      kind: SpanKind.CLIENT,
+      attributes: { "http.request.method": method },
+    },
+    async (span) => {
+      const traceHeaders: Record<string, string> = {};
+      propagation.inject(context.active(), traceHeaders);
+      const traceparent = Object.entries(traceHeaders).find(
+        ([name]) => name.toLowerCase() === "traceparent",
+      )?.[1];
+      if (traceparent) headers.set("traceparent", traceparent);
 
-  const timeout = AbortSignal.timeout(options.timeoutMs ?? 8_000);
-  const signal = options.signal
-    ? AbortSignal.any([timeout, options.signal])
-    : timeout;
+      const timeout = AbortSignal.timeout(options.timeoutMs ?? 8_000);
+      const signal = options.signal
+        ? AbortSignal.any([timeout, options.signal])
+        : timeout;
 
-  try {
-    return await fetch(target, {
-      method,
-      headers,
-      ...(options.body === undefined ? {} : { body: options.body }),
-      cache: "no-store",
-      signal,
-    });
-  } catch {
-    throw new ChampionshipApiError("unavailable");
-  }
+      try {
+        const response = await fetch(target, {
+          method,
+          headers,
+          ...(options.body === undefined ? {} : { body: options.body }),
+          cache: "no-store",
+          opentelemetry: { propagateContext: false },
+          signal,
+        });
+        span.setAttribute("http.response.status_code", response.status);
+        if (response.status >= 500) {
+          span.setStatus({ code: SpanStatusCode.ERROR });
+        }
+        return response;
+      } catch {
+        span.setStatus({ code: SpanStatusCode.ERROR });
+        throw new ChampionshipApiError("unavailable");
+      } finally {
+        span.end();
+      }
+    },
+  );
 }

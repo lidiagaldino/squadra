@@ -89,6 +89,140 @@ function controlDisposableService(...args: string[]) {
   );
 }
 
+type ExportedSpan = {
+  serviceName: string;
+  traceId: string;
+  spanId: string;
+  parentSpanId: string;
+  name: string;
+  kind: string;
+  status: string;
+  startTime: string;
+  endTime: string;
+};
+
+function parseCollectorSpans(output: string): ExportedSpan[] {
+  const spans: ExportedSpan[] = [];
+  let serviceName = "";
+  let current: Partial<ExportedSpan> | undefined;
+
+  for (const rawLine of output.split("\n")) {
+    const line = rawLine.replace(/^.*?\|\s?/u, "");
+    const resource = /-> service\.name: Str\(([^)]+)\)/u.exec(line);
+    if (resource) serviceName = resource[1];
+
+    if (/^Span #\d+/u.test(line.trim())) {
+      if (
+        current?.serviceName &&
+        current.traceId &&
+        current.spanId &&
+        current.parentSpanId !== undefined &&
+        current.name &&
+        current.kind
+      ) {
+        spans.push(current as ExportedSpan);
+      }
+      current = { serviceName };
+    }
+
+    if (!current) continue;
+    const fields: Array<[keyof ExportedSpan, RegExp]> = [
+      ["traceId", /^Trace ID\s*:\s*(.*)$/u],
+      ["parentSpanId", /^Parent ID\s*:\s*(.*)$/u],
+      ["spanId", /^ID\s*:\s*(.*)$/u],
+      ["name", /^Name\s*:\s*(.*)$/u],
+      ["kind", /^Kind\s*:\s*(.*)$/u],
+      ["status", /^Status code\s*:\s*(.*)$/u],
+      ["startTime", /^Start time\s*:\s*(.*)$/u],
+      ["endTime", /^End time\s*:\s*(.*)$/u],
+    ];
+    for (const [field, pattern] of fields) {
+      const match = pattern.exec(line.trim());
+      if (match) current[field] = match[1].trim();
+    }
+  }
+
+  if (
+    current?.serviceName &&
+    current.traceId &&
+    current.spanId &&
+    current.parentSpanId !== undefined &&
+    current.name &&
+    current.kind
+  ) {
+    spans.push(current as ExportedSpan);
+  }
+  return spans;
+}
+
+function findDistributedTrace(
+  spans: ExportedSpan[],
+  expectedWebRoute?: string,
+) {
+  const bySpanId = new Map(
+    spans.map((span) => [`${span.traceId}:${span.spanId}`, span]),
+  );
+
+  for (const apiSpan of spans.filter(
+    (span) => span.serviceName === "squadra-api" && span.kind === "Server",
+  )) {
+    const ancestors: ExportedSpan[] = [];
+    let parentSpanId = apiSpan.parentSpanId;
+    for (let depth = 0; parentSpanId && depth < 32; depth += 1) {
+      const parent = bySpanId.get(`${apiSpan.traceId}:${parentSpanId}`);
+      if (!parent) break;
+      ancestors.push(parent);
+      parentSpanId = parent.parentSpanId;
+    }
+    const webClientSpan = ancestors.find(
+      (span) => span.serviceName === "squadra-web" && span.kind === "Client",
+    );
+    const webRouteSpan = ancestors.find(
+      (span) =>
+        span.serviceName === "squadra-web" &&
+        span.kind === "Internal" &&
+        span.name.startsWith("render route (app) "),
+    );
+    if (!webClientSpan || !webRouteSpan) continue;
+    if (
+      expectedWebRoute &&
+      webRouteSpan.name !== `render route (app) ${expectedWebRoute}`
+    ) {
+      continue;
+    }
+
+    const databaseSpan = spans.find((span) => {
+      if (
+        span.traceId !== apiSpan.traceId ||
+        span.serviceName !== "squadra-api" ||
+        span.kind !== "Client"
+      ) {
+        return false;
+      }
+      let current = span;
+      for (let depth = 0; current.parentSpanId && depth < 32; depth += 1) {
+        const parent = bySpanId.get(
+          `${current.traceId}:${current.parentSpanId}`,
+        );
+        if (!parent) return false;
+        if (parent.spanId === apiSpan.spanId) return true;
+        current = parent;
+      }
+      return false;
+    });
+
+    if (databaseSpan)
+      return {
+        traceId: apiSpan.traceId,
+        webRouteSpan,
+        webClientSpan,
+        apiSpan,
+        databaseSpan,
+      };
+  }
+  return null;
+}
+
 function createInvitationFixture({
   championshipId,
   invitationId,
@@ -1635,6 +1769,103 @@ test("collector outage does not block championship, category and team writes and
     "otel-collector",
   );
   expect(collectorOutput).toMatch(/"spans"\s*:\s*[1-9]\d*/i);
+  expect(collectorOutput).not.toContain(name);
+  expect(collectorOutput).not.toContain(
+    "Criar categoria com collector indisponível",
+  );
+  expect(collectorOutput).not.toContain("Authorization=Basic");
+  const collectorOutputWithoutCollectorInstanceIds = collectorOutput.replace(
+    /"service\.instance\.id"\s*:\s*"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"/giu,
+    '"service.instance.id":"<collector-instance>"',
+  );
+  expect(collectorOutputWithoutCollectorInstanceIds).not.toMatch(
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu,
+  );
+});
+
+test("distributed traces correlate Next.js, Quarkus and PostgreSQL spans", async ({
+  page,
+}) => {
+  const existingSpans = parseCollectorSpans(
+    controlDisposableService(
+      "logs",
+      "--no-color",
+      "--tail=10000",
+      "otel-collector",
+    ),
+  );
+  const existingSpanKeys = new Set(
+    existingSpans.map((span) => `${span.traceId}:${span.spanId}`),
+  );
+
+  await login(page);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Meus campeonatos" }).first(),
+  ).toBeVisible();
+
+  const evidence: { value: ReturnType<typeof findDistributedTrace> } = {
+    value: null,
+  };
+  await expect
+    .poll(
+      () => {
+        const output = controlDisposableService(
+          "logs",
+          "--no-color",
+          "--tail=10000",
+          "otel-collector",
+        );
+        const newSpans = parseCollectorSpans(output).filter(
+          (span) => !existingSpanKeys.has(`${span.traceId}:${span.spanId}`),
+        );
+        evidence.value = findDistributedTrace(newSpans, "/dashboard");
+        return evidence.value !== null;
+      },
+      { timeout: 20_000, intervals: [250, 500, 1_000] },
+    )
+    .toBe(true);
+
+  const foundEvidence = evidence.value;
+  expect(foundEvidence).not.toBeNull();
+  if (!foundEvidence) {
+    throw new Error("Expected a correlated distributed trace.");
+  }
+
+  const sanitizedEvidence = {
+    traceId: foundEvidence.traceId,
+    spans: [
+      foundEvidence.webRouteSpan,
+      foundEvidence.webClientSpan,
+      foundEvidence.apiSpan,
+      foundEvidence.databaseSpan,
+    ].map(
+      ({
+        traceId,
+        spanId,
+        parentSpanId,
+        serviceName,
+        name,
+        kind,
+        status,
+        startTime,
+        endTime,
+      }) => ({
+        traceId,
+        spanId,
+        parentSpanId,
+        serviceName,
+        name,
+        kind,
+        status,
+        startTime,
+        endTime,
+      }),
+    ),
+  };
+  console.info(
+    `Sanitized distributed trace evidence: ${JSON.stringify(sanitizedEvidence)}`,
+  );
 });
 
 test("database outage is sanitized and the organizer can retry after recovery", async ({

@@ -3,6 +3,15 @@ import { ChampionshipApiError } from "@/lib/http/api-error";
 import { auth0 } from "@/lib/server/auth/auth0";
 import { quarkusFetch } from "./quarkus-client";
 
+const telemetryMocks = vi.hoisted(() => ({
+  startActiveSpan: vi.fn(),
+  span: {
+    setAttribute: vi.fn(),
+    setStatus: vi.fn(),
+    end: vi.fn(),
+  },
+}));
+
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/server/auth/auth0", () => ({
   auth0: { getSession: vi.fn(), getAccessToken: vi.fn() },
@@ -16,6 +25,13 @@ vi.mock("@opentelemetry/api", () => ({
       headers.tracestate = "vendor=value";
     }),
   },
+  SpanKind: { CLIENT: 2 },
+  SpanStatusCode: { ERROR: 2 },
+  trace: {
+    getTracer: vi.fn(() => ({
+      startActiveSpan: telemetryMocks.startActiveSpan,
+    })),
+  },
 }));
 
 const auth0Mock = vi.mocked(auth0);
@@ -28,6 +44,13 @@ describe("server-only Quarkus transport", () => {
     auth0Mock.getSession.mockReset();
     auth0Mock.getAccessToken.mockReset();
     fetchMock.mockReset();
+    telemetryMocks.startActiveSpan.mockReset();
+    telemetryMocks.span.setAttribute.mockReset();
+    telemetryMocks.span.setStatus.mockReset();
+    telemetryMocks.span.end.mockReset();
+    telemetryMocks.startActiveSpan.mockImplementation(
+      (_name, _options, callback) => callback(telemetryMocks.span),
+    );
     auth0Mock.getSession.mockResolvedValue({
       user: { sub: "opaque" },
     } as never);
@@ -61,13 +84,27 @@ describe("server-only Quarkus transport", () => {
     );
     expect(options?.cache).toBe("no-store");
     expect(options?.method).toBe("PATCH");
+    expect(options?.opentelemetry).toEqual({ propagateContext: false });
     const headers = new Headers(options?.headers);
     expect(headers.get("authorization")).toBe("Bearer server-token");
     expect(headers.get("content-type")).toBe("application/merge-patch+json");
     expect(headers.get("if-match")).toBe('"7"');
     expect(headers.get("traceparent")).toEqual(expect.any(String));
+    expect(headers.has("tracestate")).toBe(false);
     expect(headers.has("cookie")).toBe(false);
     expect(headers.has("host")).toBe(false);
+    expect(telemetryMocks.startActiveSpan).toHaveBeenCalledWith(
+      "quarkus.request",
+      expect.objectContaining({
+        attributes: { "http.request.method": "PATCH" },
+      }),
+      expect.any(Function),
+    );
+    expect(telemetryMocks.span.setAttribute).toHaveBeenCalledWith(
+      "http.response.status_code",
+      200,
+    );
+    expect(telemetryMocks.span.end).toHaveBeenCalledOnce();
   });
 
   it("requires a valid Auth0 session before an authenticated upstream request", async () => {
@@ -96,5 +133,20 @@ describe("server-only Quarkus transport", () => {
     expect(options?.headers).not.toHaveProperty("Authorization");
     expect(auth0Mock.getSession).not.toHaveBeenCalled();
     expect(auth0Mock.getAccessToken).not.toHaveBeenCalled();
+  });
+
+  it("marks upstream failures without storing their messages on the span", async () => {
+    fetchMock.mockRejectedValue(new Error("sensitive upstream detail"));
+
+    await expect(quarkusFetch("/api/v1/me")).rejects.toMatchObject({
+      kind: "unavailable",
+    });
+
+    expect(telemetryMocks.span.setStatus).toHaveBeenCalledWith({ code: 2 });
+    expect(telemetryMocks.span.end).toHaveBeenCalledOnce();
+    expect(telemetryMocks.span.setAttribute).not.toHaveBeenCalledWith(
+      "exception.message",
+      "sensitive upstream detail",
+    );
   });
 });

@@ -26,7 +26,12 @@ const sharedE2eEnvironment = {
   APP_BASE_URL: baseURL,
   SQUADRA_API_AUDIENCE: "https://api.squadra.test",
   SQUADRA_API_URL: "http://127.0.0.1:8081",
-  OTEL_EXPORTER_OTLP_ENDPOINT: "http://localhost:4322",
+  OTEL_SERVICE_NAME: "squadra-web",
+  OTEL_RESOURCE_ATTRIBUTES: "deployment.environment.name=e2e",
+  OTEL_EXPORTER_OTLP_ENDPOINT: `https://localhost:${process.env.SQUADRA_E2E_OTEL_HTTP_PORT ?? "4322"}`,
+  OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf",
+  OTEL_EXPORTER_OTLP_HEADERS: process.env.SQUADRA_E2E_OTEL_AUTH_HEADER ?? "",
+  NODE_EXTRA_CA_CERTS: process.env.SQUADRA_E2E_OTEL_CA_CERT ?? "",
   NEXT_TELEMETRY_DISABLED: "1",
 };
 
@@ -74,14 +79,27 @@ export default defineConfig({
       env: {
         ...sharedE2eEnvironment,
         QUARKUS_HTTP_HOST: "127.0.0.1",
+        QUARKUS_OTEL_ENABLED: "true",
+        QUARKUS_OTEL_TRACES_ENABLED: "true",
+        QUARKUS_OTEL_INSTRUMENT_VERTX_HTTP: "true",
+        QUARKUS_OTEL_INSTRUMENT_REST: "true",
+        QUARKUS_OTEL_INSTRUMENT_VERTX_SQL_CLIENT: "true",
         JAVA_TOOL_OPTIONS: "-Djava.net.preferIPv4Stack=true",
+        OTEL_SERVICE_NAME: "squadra-api",
+        OTEL_EXPORTER_OTLP_ENDPOINT: `https://localhost:${process.env.SQUADRA_E2E_OTEL_HTTP_PORT ?? "4322"}`,
+        OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf",
+        OTEL_EXPORTER_OTLP_HEADERS:
+          process.env.SQUADRA_E2E_OTEL_AUTH_HEADER ?? "",
+        OTEL_EXPORTER_OTLP_CERTIFICATE:
+          process.env.SQUADRA_E2E_OTEL_CA_CERT ?? "",
+        QUARKUS_OTEL_EXPORTER_OTLP_TRUST_CERT_CERTS:
+          process.env.SQUADRA_E2E_OTEL_CA_CERT ?? "",
         DB_USERNAME: "squadra_e2e",
         DB_PASSWORD: "e2e-only-database-password",
         DB_REACTIVE_URL: `postgresql://localhost:${process.env.SQUADRA_E2E_DB_PORT ?? "55435"}/squadra_e2e`,
         DB_JDBC_URL: `jdbc:postgresql://localhost:${process.env.SQUADRA_E2E_DB_PORT ?? "55435"}/squadra_e2e`,
         OIDC_ISSUER: oidcIssuer,
         OIDC_AUDIENCE: "https://api.squadra.test",
-        OTEL_EXPORTER_OTLP_ENDPOINT: `http://localhost:${process.env.SQUADRA_E2E_OTEL_GRPC_PORT ?? "4321"}`,
       },
     },
     {
