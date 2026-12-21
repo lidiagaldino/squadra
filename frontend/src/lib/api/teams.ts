@@ -128,6 +128,29 @@ export async function fetchChampionshipTeamPage(
   return payload;
 }
 
+export async function fetchAllChampionshipTeams(
+  championshipId: string,
+  categoryId: string,
+): Promise<ChampionshipTeam[]> {
+  const teams: ChampionshipTeam[] = [];
+  const cursors = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    const page = await fetchChampionshipTeamPage(championshipId, {
+      categoryId,
+      cursor,
+      limit: 100,
+    });
+    teams.push(...page.items);
+    cursor = page.nextCursor;
+    if (cursor && cursors.has(cursor)) {
+      throw new ChampionshipApiError("unavailable");
+    }
+    if (cursor) cursors.add(cursor);
+  } while (cursor);
+  return teams;
+}
+
 export async function fetchChampionshipTeam(
   championshipId: string,
   categoryId: string,

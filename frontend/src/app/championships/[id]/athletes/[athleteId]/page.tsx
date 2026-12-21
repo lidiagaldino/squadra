@@ -177,7 +177,20 @@ export default async function AthleteDetailsPage({
                         className="rounded-md bg-surface-container-low p-3 text-sm"
                         key={`${association.categoryId}:${association.teamId}`}
                       >
-                        <strong>{association.teamName}</strong>
+                        <Link
+                          className="font-semibold underline-offset-4 hover:text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                          href={
+                            "/championships/" +
+                            encodeURIComponent(id) +
+                            "/categories/" +
+                            encodeURIComponent(association.categoryId) +
+                            "/teams/" +
+                            encodeURIComponent(association.teamId) +
+                            "/roster"
+                          }
+                        >
+                          {association.teamName}
+                        </Link>
                         <span className="block text-on-surface-variant">
                           {association.categoryName}
                           {association.shirtNumber === null

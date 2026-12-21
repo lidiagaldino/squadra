@@ -193,7 +193,20 @@ export function TeamList({
                 >
                   <div className="flex min-w-0 items-center justify-between gap-3">
                     <h3 className="break-words font-heading text-lg leading-6 font-bold text-on-surface lg:text-sm">
-                      {team.name}
+                      <Link
+                        className="underline-offset-4 hover:text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                        href={
+                          "/championships/" +
+                          encodeURIComponent(championship.id) +
+                          "/categories/" +
+                          encodeURIComponent(team.categoryId) +
+                          "/teams/" +
+                          encodeURIComponent(team.id) +
+                          "/roster"
+                        }
+                      >
+                        {team.name}
+                      </Link>
                     </h3>
                     <Badge className="shrink-0 bg-surface-container-high text-on-surface lg:hidden">
                       {categoryName}

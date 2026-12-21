@@ -9,9 +9,13 @@ const sessionDuration =
   process.env.SQUADRA_E2E_SESSION_DURATION_SECONDS ?? "60";
 const mavenRepo = process.env.SQUADRA_MAVEN_REPO_LOCAL;
 const mavenRepoArgument = mavenRepo ? `-Dmaven.repo.local=${mavenRepo}` : "";
+const mavenOfflineArgument =
+  process.env.SQUADRA_E2E_MAVEN_OFFLINE === "true" ? "-o " : "";
+const e2eRunId = process.env.SQUADRA_E2E_RUN_ID ?? "raw-playwright";
 
 const sharedE2eEnvironment = {
   SQUADRA_E2E: "true",
+  SQUADRA_E2E_RUN_ID: e2eRunId,
   SQUADRA_E2E_OIDC_ISSUER: oidcIssuer,
   SQUADRA_E2E_SESSION_DURATION_SECONDS: sessionDuration,
   NODE_OPTIONS: "--dns-result-order=ipv4first",
@@ -61,7 +65,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `../backend/mvnw ${mavenRepoArgument} -B -f ../backend/pom.xml quarkus:dev -DskipTests`,
+      command: `../backend/mvnw ${mavenOfflineArgument}${mavenRepoArgument} -B -f ../backend/pom.xml quarkus:dev -DskipTests`,
       url: "http://127.0.0.1:8081/q/health/ready",
       timeout: 180_000,
       reuseExistingServer: false,
