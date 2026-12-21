@@ -1,27 +1,29 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchAllChampionshipCategories } from "@/lib/api/categories";
-import type { ChampionshipCategory } from "@/lib/api/category-types";
-import type { ChampionshipDetails } from "@/lib/api/championship-types";
+import { fetchAllChampionshipCategories } from "@/features/categories/server/api";
+import type { ChampionshipCategory } from "@/features/categories/types";
 import {
   ChampionshipApiError,
   fetchChampionshipDetails,
-} from "@/lib/api/championships";
-import type { ChampionshipTeam } from "@/lib/api/team-types";
+} from "@/features/championships/server/api";
+import type { ChampionshipDetails } from "@/features/championships/types";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
 import {
   fetchChampionshipTeam,
   fetchChampionshipTeamPage,
-} from "@/lib/api/teams";
-import { getAdminAccess } from "@/lib/auth/admin-access";
+} from "@/features/teams/server/api";
+import type { ChampionshipTeam } from "@/features/teams/types";
 import EditTeamPage from "../categories/[categoryId]/teams/[teamId]/edit/page";
 import NewTeamPage from "./new/page";
 import ChampionshipTeamsPage from "./page";
 
-vi.mock("@/lib/auth/admin-access", () => ({ getAdminAccess: vi.fn() }));
-vi.mock("@/lib/api/categories", () => ({
+vi.mock("@/features/identity/server/admin-access", () => ({
+  getAdminAccess: vi.fn(),
+}));
+vi.mock("@/features/categories/server/api", () => ({
   fetchAllChampionshipCategories: vi.fn(),
 }));
-vi.mock("@/lib/api/championships", () => ({
+vi.mock("@/features/championships/server/api", () => ({
   ChampionshipApiError: class ChampionshipApiError extends Error {
     constructor(readonly kind: string) {
       super(kind);
@@ -29,7 +31,7 @@ vi.mock("@/lib/api/championships", () => ({
   },
   fetchChampionshipDetails: vi.fn(),
 }));
-vi.mock("@/lib/api/teams", () => ({
+vi.mock("@/features/teams/server/api", () => ({
   fetchChampionshipTeam: vi.fn(),
   fetchChampionshipTeamPage: vi.fn(),
 }));

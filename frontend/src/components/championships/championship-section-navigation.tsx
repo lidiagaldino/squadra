@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ChampionshipDetails } from "@/lib/api/championship-types";
+import type { ChampionshipDetails } from "@/features/championships/types";
 
 export function ChampionshipSectionNavigation({
   championshipId,

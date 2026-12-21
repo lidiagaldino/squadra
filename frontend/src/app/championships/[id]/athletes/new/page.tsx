@@ -3,12 +3,12 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AuthenticatedShell } from "@/components/layout/authenticated-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { AthleteForm } from "@/features/athletes/components/athlete-form";
 import {
   ChampionshipApiError,
   fetchChampionshipDetails,
-} from "@/lib/api/championships";
-import { getAdminAccess } from "@/lib/auth/admin-access";
-import { AthleteForm } from "../athlete-form";
+} from "@/features/championships/server/api";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
 
 export default async function NewAthletePage({
   params,

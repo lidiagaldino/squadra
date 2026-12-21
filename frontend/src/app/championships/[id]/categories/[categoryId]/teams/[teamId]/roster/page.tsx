@@ -3,18 +3,18 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AuthenticatedShell } from "@/components/layout/authenticated-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { fetchChampionshipCategory } from "@/lib/api/categories";
+import { fetchChampionshipCategory } from "@/features/categories/server/api";
 import {
   ChampionshipApiError,
   fetchChampionshipDetails,
-} from "@/lib/api/championships";
+} from "@/features/championships/server/api";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
+import { RosterList } from "@/features/rosters/components/roster-list";
 import {
   fetchAllChampionshipRosterCount,
   fetchChampionshipRosterPage,
-} from "@/lib/api/rosters";
-import { fetchChampionshipTeam } from "@/lib/api/teams";
-import { getAdminAccess } from "@/lib/auth/admin-access";
-import { RosterList } from "./roster-list";
+} from "@/features/rosters/server/api";
+import { fetchChampionshipTeam } from "@/features/teams/server/api";
 
 type PageProps = {
   params: Promise<{ id: string; categoryId: string; teamId: string }>;

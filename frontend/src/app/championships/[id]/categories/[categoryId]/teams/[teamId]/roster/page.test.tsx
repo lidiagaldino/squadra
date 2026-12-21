@@ -1,23 +1,25 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchChampionshipCategory } from "@/lib/api/categories";
+import { fetchChampionshipCategory } from "@/features/categories/server/api";
 import {
   ChampionshipApiError,
   fetchChampionshipDetails,
-} from "@/lib/api/championships";
+} from "@/features/championships/server/api";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
 import {
   fetchAllChampionshipRosterCount,
   fetchChampionshipRosterPage,
-} from "@/lib/api/rosters";
-import { fetchChampionshipTeam } from "@/lib/api/teams";
-import { getAdminAccess } from "@/lib/auth/admin-access";
+} from "@/features/rosters/server/api";
+import { fetchChampionshipTeam } from "@/features/teams/server/api";
 import TeamRosterPage from "./page";
 
-vi.mock("@/lib/auth/admin-access", () => ({ getAdminAccess: vi.fn() }));
-vi.mock("@/lib/api/categories", () => ({
+vi.mock("@/features/identity/server/admin-access", () => ({
+  getAdminAccess: vi.fn(),
+}));
+vi.mock("@/features/categories/server/api", () => ({
   fetchChampionshipCategory: vi.fn(),
 }));
-vi.mock("@/lib/api/championships", () => ({
+vi.mock("@/features/championships/server/api", () => ({
   ChampionshipApiError: class ChampionshipApiError extends Error {
     constructor(readonly kind: string) {
       super(kind);
@@ -25,11 +27,13 @@ vi.mock("@/lib/api/championships", () => ({
   },
   fetchChampionshipDetails: vi.fn(),
 }));
-vi.mock("@/lib/api/rosters", () => ({
+vi.mock("@/features/rosters/server/api", () => ({
   fetchAllChampionshipRosterCount: vi.fn(),
   fetchChampionshipRosterPage: vi.fn(),
 }));
-vi.mock("@/lib/api/teams", () => ({ fetchChampionshipTeam: vi.fn() }));
+vi.mock("@/features/teams/server/api", () => ({
+  fetchChampionshipTeam: vi.fn(),
+}));
 vi.mock("next/navigation", () => ({
   notFound: vi.fn(() => {
     throw new Error("not-found");

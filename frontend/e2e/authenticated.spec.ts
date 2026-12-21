@@ -310,6 +310,51 @@ test("authenticated championship lifecycle, authorization, isolation and conflic
   await expect(
     page.getByRole("heading", { name: "Meus campeonatos" }).first(),
   ).toBeVisible();
+  const bffChecks = await page.evaluate(async () => {
+    const paths = [
+      "/api/v1/championships?limit=1",
+      "/api/v1/me/invitations?limit=1",
+    ];
+    const responses = await Promise.all(
+      paths.map(async (path) => {
+        const response = await fetch(path, {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        const body = await response.text();
+        return {
+          path,
+          status: response.status,
+          cacheControl: response.headers.get("cache-control"),
+          contentType: (response.headers.get("content-type") ?? "")
+            .split(";", 1)[0]
+            .trim()
+            .toLowerCase(),
+          exposesToken:
+            /eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/.test(body),
+        };
+      }),
+    );
+    return responses;
+  });
+  expect(bffChecks).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        path: "/api/v1/championships?limit=1",
+        status: 200,
+        cacheControl: "no-store",
+        contentType: "application/json",
+        exposesToken: false,
+      }),
+      expect.objectContaining({
+        path: "/api/v1/me/invitations?limit=1",
+        status: 200,
+        cacheControl: "no-store",
+        contentType: "application/json",
+        exposesToken: false,
+      }),
+    ]),
+  );
   const accessTokenEndpoint = await page.evaluate(async () => {
     const response = await fetch("/auth/access-token");
     return { status: response.status, body: await response.text() };
@@ -768,6 +813,9 @@ test("category administration uses championship permissions and real backend dat
     .locator('[data-slot="card"]')
     .filter({ hasText: recipientUserId });
   await recipientCard.getByRole("link", { name: "Editar permissões" }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`/collaborators/${recipientUserId}/permissions$`),
+  );
   await page.getByRole("checkbox", { name: /Gerenciar categorias/ }).check();
   await page
     .getByLabel("Justificativa *")

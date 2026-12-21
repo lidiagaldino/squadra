@@ -14,14 +14,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { fetchChampionshipAthlete } from "@/lib/api/athletes";
+import { AthleteRemovalDialog } from "@/features/athletes/components/athlete-removal-dialog";
+import { PublicAuthorizationPanel } from "@/features/athletes/components/public-authorization-panel";
+import { fetchChampionshipAthlete } from "@/features/athletes/server/api";
 import {
   ChampionshipApiError,
   fetchChampionshipDetails,
-} from "@/lib/api/championships";
-import { getAdminAccess } from "@/lib/auth/admin-access";
-import { AthleteRemovalDialog } from "../athlete-removal-dialog";
-import { PublicAuthorizationPanel } from "../public-authorization-panel";
+} from "@/features/championships/server/api";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
 
 function formatTimestamp(value: string) {
   const date = new Date(value);

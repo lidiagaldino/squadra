@@ -3,19 +3,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchChampionshipAthlete,
   fetchChampionshipAthletePage,
-} from "@/lib/api/athletes";
+} from "@/features/athletes/server/api";
 import {
   ChampionshipApiError,
   fetchChampionshipDetails,
-} from "@/lib/api/championships";
-import { getAdminAccess } from "@/lib/auth/admin-access";
+} from "@/features/championships/server/api";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
 import EditAthletePage from "./[athleteId]/edit/page";
 import AthleteDetailsPage from "./[athleteId]/page";
 import NewAthletePage from "./new/page";
 import AthletesPage from "./page";
 
-vi.mock("@/lib/auth/admin-access", () => ({ getAdminAccess: vi.fn() }));
-vi.mock("@/lib/api/championships", () => ({
+vi.mock("@/features/identity/server/admin-access", () => ({
+  getAdminAccess: vi.fn(),
+}));
+vi.mock("@/features/championships/server/api", () => ({
   ChampionshipApiError: class ChampionshipApiError extends Error {
     constructor(readonly kind: string) {
       super(kind);
@@ -23,7 +25,7 @@ vi.mock("@/lib/api/championships", () => ({
   },
   fetchChampionshipDetails: vi.fn(),
 }));
-vi.mock("@/lib/api/athletes", () => ({
+vi.mock("@/features/athletes/server/api", () => ({
   fetchChampionshipAthlete: vi.fn(),
   fetchChampionshipAthletePage: vi.fn(),
 }));

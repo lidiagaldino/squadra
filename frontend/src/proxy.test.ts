@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { auth0 } from "./lib/auth/auth0";
+import { auth0 } from "./lib/server/auth/auth0";
 import { proxy } from "./proxy";
 
 vi.mock("server-only", () => ({}));
-vi.mock("./lib/auth/auth0", () => ({
+vi.mock("./lib/server/auth/auth0", () => ({
   auth0: {
     getSession: vi.fn(),
     middleware: vi.fn(),

@@ -1,4 +1,4 @@
-import { RosterMembershipPage } from "../../roster-membership-page";
+import { RosterMembershipPage } from "@/features/rosters/components/roster-membership-page";
 
 export default function TransferRosterMembershipPage({
   params,

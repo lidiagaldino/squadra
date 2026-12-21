@@ -10,9 +10,9 @@ import {
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { SquadraWordmark } from "@/components/brand/squadra-wordmark";
-import type { OrganizerProfile } from "@/components/layout/user-menu";
 import { UserMenu } from "@/components/layout/user-menu";
 import { buttonVariants } from "@/components/ui/button";
+import type { OrganizerProfile } from "@/features/identity/types";
 
 const unavailableItems = [
   { label: "Equipes", icon: UsersRound },

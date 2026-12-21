@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import LoginPage from "@/app/login/page";
-import { ChampionshipEmptyState } from "@/components/dashboard/championship-empty-state";
 import { AuthenticatedShell } from "@/components/layout/authenticated-shell";
+import { ChampionshipEmptyState } from "@/features/championships/components/championship-empty-state";
 
 describe("I01.3 authenticated layout and entry screens", () => {
   it("renders current profile details, functional logout, and no future navigation links", () => {

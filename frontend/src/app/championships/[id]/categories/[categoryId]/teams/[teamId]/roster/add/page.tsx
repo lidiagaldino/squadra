@@ -6,18 +6,18 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   fetchChampionshipAthlete,
   fetchChampionshipAthletePage,
-} from "@/lib/api/athletes";
-import { fetchChampionshipCategory } from "@/lib/api/categories";
+} from "@/features/athletes/server/api";
+import { fetchChampionshipCategory } from "@/features/categories/server/api";
 import {
   ChampionshipApiError,
   fetchChampionshipDetails,
-} from "@/lib/api/championships";
-import { fetchChampionshipTeam } from "@/lib/api/teams";
-import { getAdminAccess } from "@/lib/auth/admin-access";
+} from "@/features/championships/server/api";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
 import {
   AddExistingAthleteForm,
   CreateAndAddAthleteForm,
-} from "../roster-add-forms";
+} from "@/features/rosters/components/roster-add-forms";
+import { fetchChampionshipTeam } from "@/features/teams/server/api";
 
 type PageProps = {
   params: Promise<{ id: string; categoryId: string; teamId: string }>;

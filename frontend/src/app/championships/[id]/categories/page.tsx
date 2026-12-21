@@ -3,13 +3,13 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AuthenticatedShell } from "@/components/layout/authenticated-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { fetchChampionshipCategoryPage } from "@/lib/api/categories";
+import { CategoryList } from "@/features/categories/components/category-list";
+import { fetchChampionshipCategoryPage } from "@/features/categories/server/api";
 import {
   ChampionshipApiError,
   fetchChampionshipDetails,
-} from "@/lib/api/championships";
-import { getAdminAccess } from "@/lib/auth/admin-access";
-import { CategoryList } from "./category-list";
+} from "@/features/championships/server/api";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
 
 type SearchValue = string | string[] | undefined;
 type PageProps = {

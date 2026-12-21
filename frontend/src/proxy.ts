@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { auth0 } from "./lib/auth/auth0";
+import { auth0 } from "./lib/server/auth/auth0";
 
 export async function proxy(request: NextRequest) {
   const response = await auth0.middleware(request);

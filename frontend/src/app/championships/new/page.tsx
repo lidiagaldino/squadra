@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
 import { AuthenticatedShell } from "@/components/layout/authenticated-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { getAdminAccess } from "@/lib/auth/admin-access";
-import { ChampionshipForm } from "./championship-form";
+import { ChampionshipForm } from "@/features/championships/components/championship-form";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
 
 export default async function NewChampionshipPage() {
   const access = await getAdminAccess();

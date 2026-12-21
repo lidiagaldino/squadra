@@ -3,13 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ChampionshipApiError,
   fetchChampionshipDetails,
-} from "@/lib/api/championships";
-import { fetchChampionshipMember } from "@/lib/api/members";
-import { getAdminAccess } from "@/lib/auth/admin-access";
+} from "@/features/championships/server/api";
+import { fetchChampionshipMember } from "@/features/collaboration/server/api";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
 import PermissionsPage from "./page";
 
-vi.mock("@/lib/auth/admin-access", () => ({ getAdminAccess: vi.fn() }));
-vi.mock("@/lib/api/championships", () => ({
+vi.mock("@/features/identity/server/admin-access", () => ({
+  getAdminAccess: vi.fn(),
+}));
+vi.mock("@/features/championships/server/api", () => ({
   ChampionshipApiError: class ChampionshipApiError extends Error {
     constructor(readonly kind: string) {
       super(kind);
@@ -17,7 +19,9 @@ vi.mock("@/lib/api/championships", () => ({
   },
   fetchChampionshipDetails: vi.fn(),
 }));
-vi.mock("@/lib/api/members", () => ({ fetchChampionshipMember: vi.fn() }));
+vi.mock("@/features/collaboration/server/api", () => ({
+  fetchChampionshipMember: vi.fn(),
+}));
 vi.mock("next/navigation", () => ({
   notFound: vi.fn(() => {
     throw new Error("not-found");

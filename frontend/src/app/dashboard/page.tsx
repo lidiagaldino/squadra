@@ -1,17 +1,17 @@
 import { CircleAlert } from "lucide-react";
 import { redirect } from "next/navigation";
-import { ChampionshipList } from "@/components/dashboard/championship-list";
 import { AuthenticatedShell } from "@/components/layout/authenticated-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
-import type { ChampionshipListResult } from "@/lib/api/championship-types";
+import { ChampionshipList } from "@/features/championships/components/championship-list";
 import {
   ChampionshipApiError,
   fetchChampionshipPage,
-} from "@/lib/api/championships";
-import type { InvitationListResult } from "@/lib/api/invitation-types";
-import { fetchReceivedInvitationPage } from "@/lib/api/invitations";
-import { getAdminAccess } from "@/lib/auth/admin-access";
+} from "@/features/championships/server/api";
+import type { ChampionshipListResult } from "@/features/championships/types";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
+import { fetchReceivedInvitationPage } from "@/features/invitations/server/api";
+import type { InvitationListResult } from "@/features/invitations/types";
 
 export default async function DashboardPage() {
   const result = await getAdminAccess();

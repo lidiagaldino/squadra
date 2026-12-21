@@ -3,14 +3,14 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AuthenticatedShell } from "@/components/layout/authenticated-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { fetchAllChampionshipCategories } from "@/lib/api/categories";
+import { fetchAllChampionshipCategories } from "@/features/categories/server/api";
 import {
   ChampionshipApiError,
   fetchChampionshipDetails,
-} from "@/lib/api/championships";
-import { fetchChampionshipTeamPage } from "@/lib/api/teams";
-import { getAdminAccess } from "@/lib/auth/admin-access";
-import { TeamList } from "./team-list";
+} from "@/features/championships/server/api";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
+import { TeamList } from "@/features/teams/components/team-list";
+import { fetchChampionshipTeamPage } from "@/features/teams/server/api";
 
 type SearchValue = string | string[] | undefined;
 type PageProps = {
