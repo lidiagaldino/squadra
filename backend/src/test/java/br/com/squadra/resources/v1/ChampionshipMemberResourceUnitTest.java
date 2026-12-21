@@ -5,8 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import br.com.squadra.application.championship.ChampionshipMemberPage;
-import br.com.squadra.application.championship.ChampionshipMemberSummary;
 import br.com.squadra.application.championship.ChampionshipNotFoundException;
 import br.com.squadra.application.championship.InsufficientChampionshipPermissionException;
 import br.com.squadra.application.championship.InvalidChampionshipCursorException;
@@ -14,13 +12,19 @@ import br.com.squadra.application.championship.InvalidChampionshipPageSizeExcept
 import br.com.squadra.application.championship.InvalidMembershipChangeException;
 import br.com.squadra.application.championship.InvalidMembershipPreconditionException;
 import br.com.squadra.application.championship.LocalIdentityNotProvisionedException;
-import br.com.squadra.application.championship.ManageChampionshipMembers;
 import br.com.squadra.application.championship.MembershipNotFoundException;
 import br.com.squadra.application.championship.MembershipVersionConflictException;
 import br.com.squadra.application.championship.MissingMembershipPreconditionException;
 import br.com.squadra.application.championship.OwnerMembershipImmutableException;
+import br.com.squadra.application.championship.member.command.ChampionshipMemberCommands;
+import br.com.squadra.application.championship.member.query.ChampionshipMemberQueries;
+import br.com.squadra.application.championship.member.query.model.ChampionshipMemberPage;
+import br.com.squadra.application.championship.member.query.model.ChampionshipMemberSummary;
 import br.com.squadra.domain.championship.EffectiveChampionshipPermission;
 import br.com.squadra.domain.championship.MembershipPermission;
+import br.com.squadra.resources.http.IfMatchParser;
+import br.com.squadra.resources.v1.member.resource.ChampionshipMemberResource;
+import br.com.squadra.resources.v1.member.response.ChampionshipMemberListResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.security.identity.SecurityIdentity;
 import io.smallrye.mutiny.Uni;
@@ -37,10 +41,11 @@ class ChampionshipMemberResourceUnitTest {
 
   private final UUID championshipId = UUID.randomUUID();
   private final UUID memberId = UUID.randomUUID();
-  private final ManageChampionshipMembers useCase = mock(ManageChampionshipMembers.class);
+  private final ChampionshipMemberCommands commands = mock(ChampionshipMemberCommands.class);
+  private final ChampionshipMemberQueries queries = mock(ChampionshipMemberQueries.class);
   private final SecurityIdentity identity = mock(SecurityIdentity.class);
   private final ChampionshipMemberResource resource =
-      new ChampionshipMemberResource(useCase, identity, new ObjectMapper());
+      new ChampionshipMemberResource(commands, queries, identity, new ObjectMapper());
   private final ChampionshipMemberSummary summary =
       new ChampionshipMemberSummary(
           memberId,
@@ -91,18 +96,18 @@ class ChampionshipMemberResourceUnitTest {
   @Test
   void returnsMembershipRepresentationsAndNoStoreHeaders() {
     when(identity.isAnonymous()).thenReturn(false);
-    when(useCase.list(championshipId, null, null))
+    when(queries.list(championshipId, null, null))
         .thenReturn(Uni.createFrom().item(new ChampionshipMemberPage(List.of(summary), null)));
-    when(useCase.me(championshipId)).thenReturn(Uni.createFrom().item(summary));
-    when(useCase.get(championshipId, memberId)).thenReturn(Uni.createFrom().item(summary));
-    when(useCase.updatePermissions(
+    when(queries.me(championshipId)).thenReturn(Uni.createFrom().item(summary));
+    when(queries.get(championshipId, memberId)).thenReturn(Uni.createFrom().item(summary));
+    when(commands.updatePermissions(
             championshipId,
             memberId,
-            "\"2\"",
+            IfMatchParser.parse("\"2\""),
             Set.of(MembershipPermission.EDIT_CHAMPIONSHIP),
             "Reason"))
         .thenReturn(Uni.createFrom().item(summary));
-    when(useCase.remove(championshipId, memberId, "\"2\"", "Reason"))
+    when(commands.remove(championshipId, memberId, IfMatchParser.parse("\"2\""), "Reason"))
         .thenReturn(Uni.createFrom().voidItem());
 
     Response list = resource.list(championshipId.toString(), null, null).await().indefinitely();
@@ -190,7 +195,7 @@ class ChampionshipMemberResourceUnitTest {
     assertFailure(new IllegalStateException("wrapped"), new OptimisticLockException("stale"), 412);
     assertFailure(new IllegalStateException("wrapped"), new StaleStateException("stale"), 412);
 
-    when(useCase.me(championshipId))
+    when(queries.me(championshipId))
         .thenReturn(Uni.createFrom().failure(new IllegalStateException("sensitive db detail")));
     Response failure = resource.me(championshipId.toString()).await().indefinitely();
     assertProblem(failure, 500);
@@ -215,7 +220,7 @@ class ChampionshipMemberResourceUnitTest {
 
   private void assertFailure(Throwable error, Throwable cause, int status, String code) {
     Throwable failure = cause == null ? error : new RuntimeException(error.getMessage(), cause);
-    when(useCase.me(championshipId)).thenReturn(Uni.createFrom().failure(failure));
+    when(queries.me(championshipId)).thenReturn(Uni.createFrom().failure(failure));
     Response response = resource.me(championshipId.toString()).await().indefinitely();
     assertProblem(response, status);
     if (code != null) assertEquals(code, ((ProblemDetails) response.getEntity()).code());

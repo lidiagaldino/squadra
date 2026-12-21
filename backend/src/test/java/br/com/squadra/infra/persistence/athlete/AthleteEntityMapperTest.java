@@ -3,6 +3,8 @@ package br.com.squadra.infra.persistence.athlete;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import br.com.squadra.domain.athlete.Athlete;
+import br.com.squadra.infra.persistence.athlete.entity.AthleteEntity;
+import br.com.squadra.infra.persistence.athlete.mapper.AthleteEntityMapper;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;

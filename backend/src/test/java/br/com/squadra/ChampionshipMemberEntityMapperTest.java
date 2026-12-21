@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import br.com.squadra.domain.championship.ChampionshipMember;
 import br.com.squadra.domain.championship.MembershipRole;
-import br.com.squadra.infra.persistence.championship.ChampionshipMemberEntityMapper;
+import br.com.squadra.infra.persistence.championship.mapper.ChampionshipMemberEntityMapper;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;

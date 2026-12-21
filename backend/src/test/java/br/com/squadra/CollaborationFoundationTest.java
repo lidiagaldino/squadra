@@ -5,13 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import br.com.squadra.application.access.AccessAuditEventRepository;
-import br.com.squadra.application.user.ReactiveUnitOfWork;
+import br.com.squadra.application.access.port.AccessAuditEventRepository;
+import br.com.squadra.application.transaction.ReactiveUnitOfWork;
 import br.com.squadra.domain.access.AccessAuditAction;
 import br.com.squadra.domain.access.AccessAuditEvent;
 import br.com.squadra.domain.access.AuditedTargetType;
 import br.com.squadra.domain.championship.MembershipPermission;
-import br.com.squadra.infra.persistence.access.PanacheAccessAuditEventEntityRepository;
+import br.com.squadra.infra.persistence.access.repository.PanacheAccessAuditEventEntityRepository;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.oidc.server.OidcWiremockTestResource;

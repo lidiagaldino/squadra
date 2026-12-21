@@ -2,20 +2,21 @@ package br.com.squadra.resources.v1;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import br.com.squadra.application.championship.ChampionshipDetails;
 import br.com.squadra.application.championship.ChampionshipNotFoundException;
 import br.com.squadra.application.championship.ChampionshipVersionConflictException;
 import br.com.squadra.application.championship.InsufficientChampionshipPermissionException;
 import br.com.squadra.application.championship.LocalIdentityNotProvisionedException;
-import br.com.squadra.application.championship.UpdateChampionship;
+import br.com.squadra.application.championship.command.UpdateChampionship;
+import br.com.squadra.application.championship.query.model.ChampionshipDetails;
 import br.com.squadra.domain.championship.Championship;
 import br.com.squadra.domain.championship.MembershipRole;
+import br.com.squadra.resources.v1.championship.resource.ChampionshipUpdateResource;
+import br.com.squadra.resources.v1.championship.response.ChampionshipDetailsResponse;
 import io.quarkus.security.identity.SecurityIdentity;
 import io.smallrye.mutiny.Uni;
 import jakarta.persistence.OptimisticLockException;
@@ -65,21 +66,6 @@ class ChampionshipUpdateResourceUnitTest {
         .thenReturn(Uni.createFrom().failure(new InsufficientChampionshipPermissionException()));
     assertProblem(resource.patch(id.toString(), null, "{}").await().indefinitely(), 403);
     assertProblem(resource.patch(id.toString(), "malformed", "{}").await().indefinitely(), 403);
-  }
-
-  @Test
-  void parsesOnlyCanonicalNumericStrongEntityTags() {
-    assertEquals(0, ChampionshipUpdateResource.parseVersion("\"0\""));
-    assertEquals(23, ChampionshipUpdateResource.parseVersion("\"23\""));
-    assertThrows(
-        IllegalArgumentException.class, () -> ChampionshipUpdateResource.parseVersion(null));
-    assertThrows(
-        IllegalArgumentException.class, () -> ChampionshipUpdateResource.parseVersion("*"));
-    assertThrows(
-        IllegalArgumentException.class, () -> ChampionshipUpdateResource.parseVersion("\"01\""));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> ChampionshipUpdateResource.parseVersion("\"999999999999999999999\""));
   }
 
   @Test

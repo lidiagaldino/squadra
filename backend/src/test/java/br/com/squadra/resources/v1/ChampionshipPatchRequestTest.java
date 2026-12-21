@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import br.com.squadra.application.championship.ChampionshipPatch;
+import br.com.squadra.application.championship.command.model.ChampionshipPatch;
+import br.com.squadra.resources.v1.championship.request.ChampionshipPatchRequest;
+import br.com.squadra.resources.v1.championship.request.InvalidChampionshipRequestException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 

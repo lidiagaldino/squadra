@@ -3,8 +3,8 @@ package br.com.squadra;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import br.com.squadra.application.category.CategoryCursor;
 import br.com.squadra.application.category.CategoryFailure;
+import br.com.squadra.application.category.query.model.CategoryCursor;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 

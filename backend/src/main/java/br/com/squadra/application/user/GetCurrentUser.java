@@ -1,5 +1,9 @@
 package br.com.squadra.application.user;
 
+import br.com.squadra.application.transaction.ReactiveUnitOfWork;
+import br.com.squadra.application.user.model.AuthenticatedIdentity;
+import br.com.squadra.application.user.port.CurrentIdentityProvider;
+import br.com.squadra.application.user.port.UserRepository;
 import br.com.squadra.domain.user.User;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;

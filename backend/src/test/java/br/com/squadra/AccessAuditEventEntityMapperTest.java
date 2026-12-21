@@ -6,7 +6,7 @@ import br.com.squadra.domain.access.AccessAuditAction;
 import br.com.squadra.domain.access.AccessAuditEvent;
 import br.com.squadra.domain.access.AuditedTargetType;
 import br.com.squadra.domain.championship.MembershipPermission;
-import br.com.squadra.infra.persistence.access.AccessAuditEventEntityMapper;
+import br.com.squadra.infra.persistence.access.mapper.AccessAuditEventEntityMapper;
 import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;

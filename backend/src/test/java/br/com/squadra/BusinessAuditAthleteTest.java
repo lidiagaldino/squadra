@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import br.com.squadra.domain.access.BusinessAuditAction;
 import br.com.squadra.domain.access.BusinessAuditEvent;
-import br.com.squadra.infra.persistence.access.BusinessAuditEventEntityMapper;
+import br.com.squadra.infra.persistence.access.mapper.BusinessAuditEventEntityMapper;
 import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;

@@ -3,8 +3,8 @@ package br.com.squadra;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import br.com.squadra.application.roster.RosterCursor;
 import br.com.squadra.application.roster.RosterFailure;
+import br.com.squadra.application.roster.query.model.RosterCursor;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 

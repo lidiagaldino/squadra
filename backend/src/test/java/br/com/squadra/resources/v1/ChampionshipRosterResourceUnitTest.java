@@ -11,15 +11,20 @@ import br.com.squadra.application.championship.InsufficientChampionshipPermissio
 import br.com.squadra.application.championship.InvalidMembershipPreconditionException;
 import br.com.squadra.application.championship.LocalIdentityNotProvisionedException;
 import br.com.squadra.application.championship.MissingMembershipPreconditionException;
-import br.com.squadra.application.roster.CurrentAthleteAssociation;
-import br.com.squadra.application.roster.ManageChampionshipRosters;
 import br.com.squadra.application.roster.RosterFailure;
-import br.com.squadra.application.roster.RosterListItem;
-import br.com.squadra.application.roster.RosterMembershipDetails;
-import br.com.squadra.application.roster.RosterPage;
+import br.com.squadra.application.roster.command.RosterCommands;
+import br.com.squadra.application.roster.query.RosterQueries;
+import br.com.squadra.application.roster.query.model.CurrentAthleteAssociation;
+import br.com.squadra.application.roster.query.model.RosterListItem;
+import br.com.squadra.application.roster.query.model.RosterMembershipDetails;
+import br.com.squadra.application.roster.query.model.RosterPage;
 import br.com.squadra.domain.athlete.Athlete;
 import br.com.squadra.domain.roster.InvalidTeamRosterMembershipException;
 import br.com.squadra.domain.roster.TeamRosterMembership;
+import br.com.squadra.resources.http.IfMatchParser;
+import br.com.squadra.resources.v1.athlete.response.PotentialDuplicateAthleteProblem;
+import br.com.squadra.resources.v1.roster.resource.ChampionshipRosterResource;
+import br.com.squadra.resources.v1.roster.response.RosterMembershipDetailsResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.security.identity.SecurityIdentity;
 import io.smallrye.mutiny.Uni;
@@ -43,10 +48,11 @@ class ChampionshipRosterResourceUnitTest {
   private final UUID otherTeamId = UUID.randomUUID();
   private final UUID athleteId = UUID.randomUUID();
   private final UUID membershipId = UUID.randomUUID();
-  private final ManageChampionshipRosters rosters = mock(ManageChampionshipRosters.class);
+  private final RosterCommands commands = mock(RosterCommands.class);
+  private final RosterQueries queries = mock(RosterQueries.class);
   private final SecurityIdentity identity = mock(SecurityIdentity.class);
   private final ChampionshipRosterResource resource =
-      new ChampionshipRosterResource(rosters, identity, new ObjectMapper());
+      new ChampionshipRosterResource(commands, queries, identity, new ObjectMapper());
 
   @BeforeEach
   void setUp() {
@@ -58,7 +64,7 @@ class ChampionshipRosterResourceUnitTest {
     TeamRosterMembership membership = membership(2, 8, null);
     UriInfo listUri = mock(UriInfo.class);
     when(listUri.getQueryParameters()).thenReturn(new jakarta.ws.rs.core.MultivaluedHashMap<>());
-    when(rosters.list(championshipId, categoryId, teamId, null, null, null))
+    when(queries.list(championshipId, categoryId, teamId, null, null, null))
         .thenReturn(Uni.createFrom().item(new RosterPage(List.of(item(membership)), null)));
     Response listed =
         resource
@@ -68,7 +74,7 @@ class ChampionshipRosterResourceUnitTest {
     assertEquals(200, listed.getStatus());
     assertEquals("no-store", listed.getHeaderString("Cache-Control"));
 
-    when(rosters.get(championshipId, categoryId, teamId, membershipId))
+    when(queries.get(championshipId, categoryId, teamId, membershipId))
         .thenReturn(Uni.createFrom().item(new RosterMembershipDetails(membership, "Ágata Silva")));
     Response details =
         resource
@@ -81,7 +87,7 @@ class ChampionshipRosterResourceUnitTest {
 
     UriInfo createUri = mock(UriInfo.class);
     when(createUri.getBaseUriBuilder()).thenReturn(UriBuilder.fromUri("http://localhost/"));
-    when(rosters.add(championshipId, categoryId, teamId, athleteId, 8, "Cadastro"))
+    when(commands.add(championshipId, categoryId, teamId, athleteId, 8, "Cadastro"))
         .thenReturn(Uni.createFrom().item(membership));
     Response added =
         resource
@@ -98,7 +104,7 @@ class ChampionshipRosterResourceUnitTest {
     assertEquals(201, added.getStatus());
     assertEquals("\"2\"", added.getHeaderString("ETag"));
 
-    when(rosters.createAndAdd(
+    when(commands.createAndAdd(
             championshipId, categoryId, teamId, "Nova atleta", null, false, "Cadastro"))
         .thenReturn(Uni.createFrom().item(membership));
     Response created =
@@ -113,8 +119,15 @@ class ChampionshipRosterResourceUnitTest {
             .indefinitely();
     assertEquals(201, created.getStatus());
 
-    when(rosters.update(
-            championshipId, categoryId, teamId, membershipId, "\"2\"", true, 10, "Atualização"))
+    when(commands.update(
+            championshipId,
+            categoryId,
+            teamId,
+            membershipId,
+            IfMatchParser.parse("\"2\""),
+            true,
+            10,
+            "Atualização"))
         .thenReturn(Uni.createFrom().item(membership(3, 10, null)));
     Response updated =
         resource
@@ -131,7 +144,13 @@ class ChampionshipRosterResourceUnitTest {
     assertEquals("\"3\"", updated.getHeaderString("ETag"));
 
     TeamRosterMembership removed = membership(3, 8, NOW.plusSeconds(5));
-    when(rosters.remove(championshipId, categoryId, teamId, membershipId, "\"2\"", "Saída"))
+    when(commands.remove(
+            championshipId,
+            categoryId,
+            teamId,
+            membershipId,
+            IfMatchParser.parse("\"2\""),
+            "Saída"))
         .thenReturn(Uni.createFrom().item(removed));
     assertEquals(
         200,
@@ -147,12 +166,12 @@ class ChampionshipRosterResourceUnitTest {
             .indefinitely()
             .getStatus());
 
-    when(rosters.transfer(
+    when(commands.transfer(
             championshipId,
             categoryId,
             teamId,
             membershipId,
-            "\"2\"",
+            IfMatchParser.parse("\"2\""),
             otherTeamId,
             12,
             "Transferência"))
@@ -178,11 +197,11 @@ class ChampionshipRosterResourceUnitTest {
   @Test
   void buildsPotentialDuplicateProblemWithCandidateAssociations() {
     Athlete candidate = Athlete.create(athleteId, championshipId, "Ágata Silva", NOW);
-    when(rosters.createAndAdd(
+    when(commands.createAndAdd(
             championshipId, categoryId, teamId, "Ágata Silva", null, false, "Cadastro"))
         .thenReturn(
             Uni.createFrom().failure(new PotentialDuplicateAthleteException(List.of(candidate))));
-    when(rosters.currentAssociations(championshipId, List.of(athleteId)))
+    when(queries.currentAssociations(championshipId, List.of(athleteId)))
         .thenReturn(
             Uni.createFrom()
                 .item(
@@ -328,7 +347,7 @@ class ChampionshipRosterResourceUnitTest {
   }
 
   private void assertStatus(Throwable failure, int expected) {
-    when(rosters.get(championshipId, categoryId, teamId, membershipId))
+    when(queries.get(championshipId, categoryId, teamId, membershipId))
         .thenReturn(Uni.createFrom().failure(failure));
     Response response =
         resource

@@ -10,10 +10,10 @@ import static org.mockito.Mockito.when;
 
 import br.com.squadra.application.user.UserIdentityConflictException;
 import br.com.squadra.domain.user.User;
-import br.com.squadra.infra.persistence.user.PanacheUserEntityRepository;
-import br.com.squadra.infra.persistence.user.PanacheUserRepository;
-import br.com.squadra.infra.persistence.user.UserEntity;
-import br.com.squadra.infra.persistence.user.UserEntityMapper;
+import br.com.squadra.infra.persistence.user.entity.UserEntity;
+import br.com.squadra.infra.persistence.user.mapper.UserEntityMapper;
+import br.com.squadra.infra.persistence.user.repository.PanacheUserEntityRepository;
+import br.com.squadra.infra.persistence.user.repository.PanacheUserRepository;
 import io.quarkus.hibernate.reactive.panache.PanacheQuery;
 import io.smallrye.mutiny.Uni;
 import java.time.Instant;

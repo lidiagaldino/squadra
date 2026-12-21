@@ -1,7 +1,7 @@
 package br.com.squadra.infra.identity;
 
-import br.com.squadra.application.user.AuthenticatedIdentity;
-import br.com.squadra.application.user.CurrentIdentityProvider;
+import br.com.squadra.application.user.model.AuthenticatedIdentity;
+import br.com.squadra.application.user.port.CurrentIdentityProvider;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.jwt.JsonWebToken;
