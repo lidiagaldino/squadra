@@ -32,7 +32,7 @@ public record AthleteResponse(
         athlete.createdAt(),
         athlete.updatedAt(),
         athlete.version(),
-        false,
+        athlete.publicRosterAuthorized(),
         currentAssociations);
   }
 }

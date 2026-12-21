@@ -1,7 +1,9 @@
 package br.com.squadra;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import br.com.squadra.domain.athlete.Athlete;
 import br.com.squadra.domain.athlete.InvalidAthleteException;
@@ -65,5 +67,47 @@ class AthleteDomainTest {
     assertEquals(athlete.createdAt(), renamed.createdAt());
     assertEquals(0, renamed.version());
     assertEquals(2, renamed.withVersion(2).version());
+  }
+
+  @Test
+  void publicDisclosureAuthorizationDefaultsPrivateAndRecordsTransitions() {
+    UUID athleteId = UUID.randomUUID();
+    UUID championshipId = UUID.randomUUID();
+    UUID actorId = UUID.randomUUID();
+    var athlete = Athlete.create(athleteId, championshipId, "Ana Souza", NOW);
+    assertFalse(athlete.publicRosterAuthorized());
+    assertEquals(null, athlete.publicRosterAuthorizationChangedBy());
+    assertEquals(null, athlete.publicRosterAuthorizationChangedAt());
+
+    var granted = athlete.changePublicRosterAuthorization(true, actorId, NOW.plusSeconds(3));
+    assertTrue(granted.publicRosterAuthorized());
+    assertEquals(actorId, granted.publicRosterAuthorizationChangedBy());
+    assertEquals(NOW.plusSeconds(3), granted.publicRosterAuthorizationChangedAt());
+    assertEquals(athlete.id(), granted.id());
+    assertEquals(athlete.version(), granted.version());
+
+    var revoked = granted.changePublicRosterAuthorization(false, athleteId, NOW.plusSeconds(8));
+    assertFalse(revoked.publicRosterAuthorized());
+    assertEquals(athleteId, revoked.publicRosterAuthorizationChangedBy());
+    assertEquals(NOW.plusSeconds(8), revoked.publicRosterAuthorizationChangedAt());
+    assertEquals(athleteId, revoked.rename("Ana Souza Lima", NOW.plusSeconds(9)).id());
+    assertEquals(
+        athleteId,
+        revoked.rename("Ana Souza Lima", NOW.plusSeconds(9)).publicRosterAuthorizationChangedBy());
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new Athlete(
+                athleteId,
+                championshipId,
+                "Ana Souza",
+                "ana souza",
+                NOW,
+                NOW,
+                0,
+                true,
+                actorId,
+                null));
   }
 }

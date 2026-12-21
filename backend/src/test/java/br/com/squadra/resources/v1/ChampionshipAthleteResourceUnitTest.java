@@ -117,6 +117,60 @@ class ChampionshipAthleteResourceUnitTest {
   }
 
   @Test
+  void patchesPublicAuthorizationWithAttestationsAndCommittedEtag() {
+    var actorId = UUID.randomUUID();
+    Athlete authorized =
+        new Athlete(
+            athleteId,
+            championshipId,
+            "Ana Souza",
+            "ana souza",
+            Instant.parse("2026-12-18T12:00:00Z"),
+            Instant.parse("2026-12-20T12:00:00Z"),
+            3,
+            true,
+            actorId,
+            Instant.parse("2026-12-20T12:00:00Z"));
+    when(useCase.updatePublicRosterAuthorization(
+            championshipId, athleteId, "\"2\"", true, true, true, "Autorização obtida"))
+        .thenReturn(Uni.createFrom().item(authorized));
+
+    Response response =
+        resource
+            .updatePublicAuthorization(
+                championshipId.toString(),
+                athleteId.toString(),
+                "\"2\"",
+                "{\"authorized\":true,\"attestsAdultEligibility\":true,"
+                    + "\"attestsAuthorizationObtained\":true,"
+                    + "\"justification\":\"Autorização obtida\"}")
+            .await()
+            .indefinitely();
+    assertEquals(200, response.getStatus());
+    assertEquals("\"3\"", response.getHeaderString("ETag"));
+    assertEquals("no-store", response.getHeaderString("Cache-Control"));
+    assertEquals(
+        athleteId, response.readEntity(AthletePublicAuthorizationResponse.class).athleteId());
+    when(useCase.updatePublicRosterAuthorization(
+            championshipId, athleteId, "\"2\"", true, false, false, null))
+        .thenReturn(
+            Uni.createFrom()
+                .failure(
+                    new AthleteFailure(
+                        AthleteFailure.Code.INVALID_PUBLIC_AUTHORIZATION_ATTESTATION)));
+    Response missingAttestation =
+        resource
+            .updatePublicAuthorization(
+                championshipId.toString(), athleteId.toString(), "\"2\"", "{\"authorized\":true}")
+            .await()
+            .indefinitely();
+    assertEquals(400, missingAttestation.getStatus());
+    assertEquals(
+        "PUBLIC_AUTHORIZATION_ATTESTATION_REQUIRED",
+        missingAttestation.readEntity(ProblemDetails.class).code());
+  }
+
+  @Test
   void rejectsAnonymousMalformedIdentifiersAndInvalidRequestBodies() {
     when(identity.isAnonymous()).thenReturn(true);
     assertEquals(
@@ -168,6 +222,14 @@ class ChampionshipAthleteResourceUnitTest {
         400,
         resource
             .remove(championshipId.toString(), athleteId.toString(), null, "{\"unknown\":true}")
+            .await()
+            .indefinitely()
+            .getStatus());
+    assertEquals(
+        400,
+        resource
+            .updatePublicAuthorization(
+                championshipId.toString(), athleteId.toString(), null, "{\"authorized\":1}")
             .await()
             .indefinitely()
             .getStatus());

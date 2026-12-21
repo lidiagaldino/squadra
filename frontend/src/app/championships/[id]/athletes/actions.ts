@@ -10,6 +10,7 @@ import {
   fetchChampionshipAthlete,
   PotentialDuplicateAthleteError,
   removeChampionshipAthlete,
+  setAthletePublicRosterAuthorization,
   updateChampionshipAthlete,
 } from "@/lib/api/athletes";
 import { ChampionshipApiError } from "@/lib/api/championships";
@@ -72,6 +73,34 @@ export type AthleteRemovalState =
       currentAthlete: ChampionshipAthlete | null;
     }
   | { kind: "removed"; message: string };
+
+export type PublicAuthorizationValues = {
+  authorized: boolean;
+  attestsAdultEligibility: boolean;
+  attestsAuthorizationObtained: boolean;
+  justification: string;
+  version: number;
+};
+
+export type PublicAuthorizationState =
+  | { kind: "idle" }
+  | {
+      kind: "invalid" | "error";
+      message: string;
+      values: PublicAuthorizationValues;
+    }
+  | {
+      kind: "conflict";
+      message: string;
+      values: PublicAuthorizationValues;
+      currentAuthorization: { authorized: boolean; version: number } | null;
+    }
+  | {
+      kind: "saved";
+      message: string;
+      authorized: boolean;
+      version: number;
+    };
 
 function valuesFrom(formData: FormData, version = 0): AthleteFormValues {
   return {
@@ -301,6 +330,103 @@ export async function removeAthleteAction(
         kind: "dependency",
         message: errorMessage(error),
         values,
+      };
+    }
+    return { kind: "error", message: errorMessage(error), values };
+  }
+}
+
+export async function setAthletePublicAuthorizationAction(
+  championshipId: string,
+  athleteId: string,
+  _previous: PublicAuthorizationState,
+  formData: FormData,
+): Promise<PublicAuthorizationState> {
+  const authorizedValue = String(formData.get("authorized") ?? "");
+  const values: PublicAuthorizationValues = {
+    authorized: authorizedValue === "true",
+    attestsAdultEligibility: formData.get("attestsAdultEligibility") === "true",
+    attestsAuthorizationObtained:
+      formData.get("attestsAuthorizationObtained") === "true",
+    justification: String(formData.get("justification") ?? ""),
+    version: Number(formData.get("version")),
+  };
+  if (
+    !uuidPattern.test(championshipId) ||
+    !uuidPattern.test(athleteId) ||
+    (authorizedValue !== "true" && authorizedValue !== "false") ||
+    !Number.isSafeInteger(values.version) ||
+    values.version < 0
+  ) {
+    return {
+      kind: "invalid",
+      message: "Não foi possível validar a autorização. Recarregue os dados.",
+      values,
+    };
+  }
+  if (values.authorized && !values.attestsAdultEligibility) {
+    return {
+      kind: "invalid",
+      message: "Confirme que a atleta é adulta e elegível.",
+      values,
+    };
+  }
+  if (values.authorized && !values.attestsAuthorizationObtained) {
+    return {
+      kind: "invalid",
+      message: "Confirme que a autorização de divulgação foi obtida.",
+      values,
+    };
+  }
+  const justificationError = validateAthleteJustification(values.justification);
+  if (justificationError) {
+    return { kind: "invalid", message: justificationError, values };
+  }
+
+  try {
+    const result = await setAthletePublicRosterAuthorization(
+      championshipId,
+      athleteId,
+      values.version,
+      {
+        authorized: values.authorized,
+        ...(values.authorized
+          ? {
+              attestsAdultEligibility: values.attestsAdultEligibility,
+              attestsAuthorizationObtained: values.attestsAuthorizationObtained,
+            }
+          : {}),
+        justification: values.justification,
+      },
+    );
+    revalidateAthlete(championshipId, athleteId);
+    return {
+      kind: "saved",
+      message: result.authorized
+        ? "Autorização registrada para uso futuro. Nada foi publicado."
+        : "Autorização revogada. Nada foi publicado.",
+      authorized: result.authorized,
+      version: result.version,
+    };
+  } catch (error) {
+    if (
+      error instanceof ChampionshipApiError &&
+      error.kind === "stale-version"
+    ) {
+      const currentAthlete = await fetchChampionshipAthlete(
+        championshipId,
+        athleteId,
+      )
+        .then((current) => ({
+          authorized: current.athlete.publicRosterAuthorized,
+          version: current.athlete.version,
+        }))
+        .catch(() => null);
+      return {
+        kind: "conflict",
+        message: errorMessage(error),
+        values,
+        currentAuthorization: currentAthlete,
       };
     }
     return { kind: "error", message: errorMessage(error), values };

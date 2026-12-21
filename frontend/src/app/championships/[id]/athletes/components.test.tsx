@@ -9,6 +9,7 @@ import type { ChampionshipDetails } from "@/lib/api/championship-types";
 import { AthleteForm } from "./athlete-form";
 import { AthleteList } from "./athlete-list";
 import { AthleteRemovalDialog } from "./athlete-removal-dialog";
+import { PublicAuthorizationPanel } from "./public-authorization-panel";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
@@ -17,6 +18,7 @@ vi.mock("./actions", () => ({
   createAthleteAction: vi.fn(),
   updateAthleteAction: vi.fn(),
   removeAthleteAction: vi.fn(),
+  setAthletePublicAuthorizationAction: vi.fn(),
 }));
 
 const championshipId = "11111111-1111-4111-8111-111111111111";
@@ -129,5 +131,31 @@ describe("athlete frontend components", () => {
     expect(html).toContain('name="version"');
     expect(html).toContain('name="justification"');
     expect(html).toContain('required=""');
+  });
+
+  it("renders default-private status and distinguishes authorization from publication", () => {
+    const html = renderToStaticMarkup(
+      <PublicAuthorizationPanel
+        athlete={athlete}
+        canManage
+        championshipId={championshipId}
+      />,
+    );
+    expect(html).toContain("O cadastro permanece privado e não é publicado.");
+    expect(html).toContain("não publica informações");
+    expect(html).toContain("Registrar autorização");
+  });
+
+  it("keeps read-only collaborators free of authorization mutation controls", () => {
+    const html = renderToStaticMarkup(
+      <PublicAuthorizationPanel
+        athlete={athlete}
+        canManage={false}
+        championshipId={championshipId}
+      />,
+    );
+    expect(html).toContain("Não há autorização registrada");
+    expect(html).not.toContain("Registrar autorização</button>");
+    expect(html).not.toContain("Revogar autorização</button>");
   });
 });

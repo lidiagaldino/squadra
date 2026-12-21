@@ -207,6 +207,43 @@ public class ChampionshipAthleteResource {
         .recoverWithItem(this::mapFailure);
   }
 
+  @PATCH
+  @Path("{athleteId}/public-authorization")
+  public Uni<Response> updatePublicAuthorization(
+      @PathParam("championshipId") String championshipId,
+      @PathParam("athleteId") String athleteId,
+      @HeaderParam("If-Match") String ifMatch,
+      String requestBody) {
+    if (securityIdentity.isAnonymous()) return Uni.createFrom().item(unauthenticated());
+    UUID championship = parseUuid(championshipId);
+    UUID athlete = parseUuid(athleteId);
+    if (championship == null || athlete == null) return Uni.createFrom().item(notFound());
+    final AthletePublicAuthorizationPatchRequest request;
+    try {
+      request = AthletePublicAuthorizationPatchRequest.parse(objectMapper.readTree(requestBody));
+    } catch (JsonProcessingException | IllegalArgumentException exception) {
+      return Uni.createFrom().item(invalidRequest());
+    }
+    return athletes
+        .updatePublicRosterAuthorization(
+            championship,
+            athlete,
+            ifMatch,
+            request.authorized(),
+            request.attestsAdultEligibility(),
+            request.attestsAuthorizationObtained(),
+            request.justification())
+        .map(value ->
+            Response.ok(
+                    new AthletePublicAuthorizationResponse(
+                        value.id(), value.publicRosterAuthorized(), value.version()))
+                .header("ETag", ChampionshipDetailsResource.quoteVersion(value.version()))
+                .header("Cache-Control", "no-store")
+                .build())
+        .onFailure()
+        .recoverWithItem(this::mapFailure);
+  }
+
   private Response athleteResponse(br.com.squadra.domain.athlete.Athlete athlete, int status) {
     return athleteResponse(athlete, status, java.util.List.of());
   }
@@ -261,6 +298,12 @@ public class ChampionshipAthleteResource {
           .header("Cache-Control", "no-store")
           .entity(PotentialDuplicateAthleteProblem.from(duplicate))
           .build();
+    }
+    if (isAthleteFailure(failure, AthleteFailure.Code.INVALID_PUBLIC_AUTHORIZATION_ATTESTATION)) {
+      return problem(
+          400,
+          "Confirmação de elegibilidade e autorização obrigatória",
+          "PUBLIC_AUTHORIZATION_ATTESTATION_REQUIRED");
     }
     if (isAthleteFailure(failure, AthleteFailure.Code.HAS_DEPENDENCIES)) {
       return problem(409, "Atleta possui vínculos ou dependências", "ATHLETE_HAS_DEPENDENCIES");

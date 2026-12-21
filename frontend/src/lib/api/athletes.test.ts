@@ -5,6 +5,7 @@ import {
   fetchChampionshipAthletePage,
   PotentialDuplicateAthleteError,
   removeChampionshipAthlete,
+  setAthletePublicRosterAuthorization,
   updateChampionshipAthlete,
 } from "./athletes";
 import { authorizedFetch, ChampionshipApiError } from "./championships";
@@ -202,5 +203,64 @@ describe("server-only championship athletes API", () => {
     expect(authorizedFetchMock).toHaveBeenCalledOnce();
     expect(PotentialDuplicateAthleteError).toBeDefined();
     expect(ChampionshipApiError).toBeDefined();
+  });
+
+  it("sets public authorization server-side with both attestations and committed ETag", async () => {
+    authorizedFetchMock.mockResolvedValue(
+      response({ athleteId, authorized: true, version: 5 }, 200, {
+        ETag: '"5"',
+      }),
+    );
+    await expect(
+      setAthletePublicRosterAuthorization(championshipId, athleteId, 4, {
+        authorized: true,
+        attestsAdultEligibility: true,
+        attestsAuthorizationObtained: true,
+        justification: "Autorização confirmada",
+      }),
+    ).resolves.toEqual({
+      athleteId,
+      authorized: true,
+      version: 5,
+      etag: '"5"',
+    });
+    expect(authorizedFetchMock).toHaveBeenCalledWith(
+      `/api/v1/championships/${championshipId}/athletes/${athleteId}/public-authorization`,
+      expect.objectContaining({
+        method: "PATCH",
+        headers: expect.objectContaining({ "If-Match": '"4"' }),
+        body: JSON.stringify({
+          authorized: true,
+          attestsAdultEligibility: true,
+          attestsAuthorizationObtained: true,
+          justification: "Autorização confirmada",
+        }),
+      }),
+    );
+  });
+
+  it("allows an unchanged version for a no-op and maps stale authorization versions", async () => {
+    authorizedFetchMock.mockResolvedValueOnce(
+      response({ athleteId, authorized: false, version: 4 }, 200, {
+        ETag: '"4"',
+      }),
+    );
+    await expect(
+      setAthletePublicRosterAuthorization(championshipId, athleteId, 4, {
+        authorized: false,
+      }),
+    ).resolves.toMatchObject({ authorized: false, version: 4 });
+    authorizedFetchMock.mockResolvedValueOnce(
+      response({ code: "ATHLETE_VERSION_STALE" }, 412),
+    );
+    await expect(
+      setAthletePublicRosterAuthorization(championshipId, athleteId, 4, {
+        authorized: true,
+        attestsAdultEligibility: true,
+        attestsAuthorizationObtained: true,
+        justification: "Autorização confirmada",
+      }),
+    ).rejects.toMatchObject({ kind: "stale-version" });
+    expect(authorizedFetchMock).toHaveBeenCalledTimes(2);
   });
 });

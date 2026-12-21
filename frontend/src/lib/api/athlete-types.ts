@@ -31,3 +31,10 @@ export type VersionedChampionshipAthlete = {
   athlete: ChampionshipAthlete;
   etag: string;
 };
+
+export type PublicRosterAuthorizationResult = {
+  athleteId: string;
+  authorized: boolean;
+  version: number;
+  etag: string;
+};

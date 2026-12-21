@@ -8,6 +8,7 @@ public final class AthleteFailure extends RuntimeException {
     INVALID_CURSOR,
     INVALID_QUERY,
     INVALID_JUSTIFICATION,
+    INVALID_PUBLIC_AUTHORIZATION_ATTESTATION,
     VERSION_STALE,
     HAS_DEPENDENCIES
   }

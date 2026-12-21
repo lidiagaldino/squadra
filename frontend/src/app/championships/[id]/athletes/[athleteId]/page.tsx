@@ -21,6 +21,7 @@ import {
 } from "@/lib/api/championships";
 import { getAdminAccess } from "@/lib/auth/admin-access";
 import { AthleteRemovalDialog } from "../athlete-removal-dialog";
+import { PublicAuthorizationPanel } from "../public-authorization-panel";
 
 function formatTimestamp(value: string) {
   const date = new Date(value);
@@ -202,22 +203,11 @@ export default async function AthleteDetailsPage({
                   </ul>
                 )}
               </Card>
-              <Card className="gap-3 p-4 sm:p-5">
-                <div className="flex items-center gap-2">
-                  <LockKeyhole
-                    aria-hidden="true"
-                    className="size-5 text-primary"
-                  />
-                  <h2 className="font-heading text-lg font-bold text-on-surface">
-                    Divulgação pública
-                  </h2>
-                </div>
-                <p className="text-sm leading-6 text-on-surface-variant">
-                  {athlete.publicRosterAuthorized
-                    ? "Há autorização registrada para uso futuro do nome e dos números de camisa."
-                    : "Não há autorização registrada. O cadastro é de uso interno e não é publicado."}
-                </p>
-              </Card>
+              <PublicAuthorizationPanel
+                athlete={athlete}
+                canManage={canManageAthletes}
+                championshipId={championship.id}
+              />
             </aside>
           </div>
           {!canManageAthletes ? (

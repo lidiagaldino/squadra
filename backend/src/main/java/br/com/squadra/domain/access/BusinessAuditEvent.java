@@ -70,6 +70,7 @@ public record BusinessAuditEvent(
           ROSTER_MEMBERSHIP_REMOVED,
           ROSTER_MEMBERSHIP_TRANSFERRED ->
           "ROSTER_MEMBERSHIP";
+      case PUBLIC_ROSTER_AUTHORIZATION_GRANTED, PUBLIC_ROSTER_AUTHORIZATION_REVOKED -> "ATHLETE";
     };
   }
 
@@ -98,7 +99,9 @@ public record BusinessAuditEvent(
         || action == BusinessAuditAction.ROSTER_MEMBERSHIP_ADDED
         || action == BusinessAuditAction.ROSTER_MEMBERSHIP_UPDATED
         || action == BusinessAuditAction.ROSTER_MEMBERSHIP_REMOVED
-        || action == BusinessAuditAction.ROSTER_MEMBERSHIP_TRANSFERRED;
+        || action == BusinessAuditAction.ROSTER_MEMBERSHIP_TRANSFERRED
+        || action == BusinessAuditAction.PUBLIC_ROSTER_AUTHORIZATION_GRANTED
+        || action == BusinessAuditAction.PUBLIC_ROSTER_AUTHORIZATION_REVOKED;
   }
 
   private static String normalizeJustification(String value) {

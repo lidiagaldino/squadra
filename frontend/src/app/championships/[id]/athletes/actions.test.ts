@@ -5,12 +5,14 @@ import {
   fetchChampionshipAthlete,
   PotentialDuplicateAthleteError,
   removeChampionshipAthlete,
+  setAthletePublicRosterAuthorization,
   updateChampionshipAthlete,
 } from "@/lib/api/athletes";
 import { ChampionshipApiError } from "@/lib/api/championships";
 import {
   createAthleteAction,
   removeAthleteAction,
+  setAthletePublicAuthorizationAction,
   updateAthleteAction,
 } from "./actions";
 
@@ -45,6 +47,7 @@ vi.mock("@/lib/api/athletes", () => {
     fetchChampionshipAthlete: vi.fn(),
     PotentialDuplicateAthleteError: MockPotentialDuplicateAthleteError,
     removeChampionshipAthlete: vi.fn(),
+    setAthletePublicRosterAuthorization: vi.fn(),
     updateChampionshipAthlete: vi.fn(),
   };
 });
@@ -65,6 +68,7 @@ const createMock = vi.mocked(createChampionshipAthlete);
 const fetchMock = vi.mocked(fetchChampionshipAthlete);
 const removeMock = vi.mocked(removeChampionshipAthlete);
 const updateMock = vi.mocked(updateChampionshipAthlete);
+const publicAuthorizationMock = vi.mocked(setAthletePublicRosterAuthorization);
 
 function form(values: Record<string, string>) {
   const data = new FormData();
@@ -78,6 +82,7 @@ describe("athlete server actions", () => {
     fetchMock.mockReset();
     removeMock.mockReset();
     updateMock.mockReset();
+    publicAuthorizationMock.mockReset();
   });
 
   it("validates Unicode name and required justification before a create mutation", async () => {
@@ -260,5 +265,112 @@ describe("athlete server actions", () => {
       values: { justification: "Remover registro duplicado" },
     });
     expect(removeMock).toHaveBeenCalledOnce();
+  });
+
+  it("requires adult eligibility, obtained authorization and justification before grant", async () => {
+    const missingAttestation = await setAthletePublicAuthorizationAction(
+      championshipId,
+      athleteId,
+      { kind: "idle" },
+      form({
+        authorized: "true",
+        attestsAuthorizationObtained: "true",
+        justification: "Autorização confirmada",
+        version: "4",
+      }),
+    );
+    expect(missingAttestation).toMatchObject({ kind: "invalid" });
+    expect(publicAuthorizationMock).not.toHaveBeenCalled();
+
+    const missingReason = await setAthletePublicAuthorizationAction(
+      championshipId,
+      athleteId,
+      { kind: "idle" },
+      form({
+        authorized: "true",
+        attestsAdultEligibility: "true",
+        attestsAuthorizationObtained: "true",
+        justification: " ",
+        version: "4",
+      }),
+    );
+    expect(missingReason).toMatchObject({ kind: "invalid" });
+    expect(publicAuthorizationMock).not.toHaveBeenCalled();
+  });
+
+  it("sends both explicit attestations for a grant and revalidates private athlete details", async () => {
+    publicAuthorizationMock.mockResolvedValue({
+      athleteId,
+      authorized: true,
+      version: 5,
+      etag: '"5"',
+    });
+    const result = await setAthletePublicAuthorizationAction(
+      championshipId,
+      athleteId,
+      { kind: "idle" },
+      form({
+        authorized: "true",
+        attestsAdultEligibility: "true",
+        attestsAuthorizationObtained: "true",
+        justification: "Autorização confirmada",
+        version: "4",
+      }),
+    );
+    expect(result).toMatchObject({
+      kind: "saved",
+      authorized: true,
+      version: 5,
+      message: "Autorização registrada para uso futuro. Nada foi publicado.",
+    });
+    expect(publicAuthorizationMock).toHaveBeenCalledWith(
+      championshipId,
+      athleteId,
+      4,
+      {
+        authorized: true,
+        attestsAdultEligibility: true,
+        attestsAuthorizationObtained: true,
+        justification: "Autorização confirmada",
+      },
+    );
+    const { revalidatePath } = await import("next/cache");
+    expect(revalidatePath).toHaveBeenCalledWith(
+      `/championships/${championshipId}/athletes/${athleteId}`,
+    );
+  });
+
+  it("recovers stale authorization versions without retrying or losing form values", async () => {
+    publicAuthorizationMock.mockRejectedValue(
+      new ChampionshipApiError("stale-version"),
+    );
+    fetchMock.mockResolvedValue({
+      athlete: { ...athlete, publicRosterAuthorized: true, version: 5 },
+      etag: '"5"',
+    });
+    const result = await setAthletePublicAuthorizationAction(
+      championshipId,
+      athleteId,
+      { kind: "idle" },
+      form({
+        authorized: "true",
+        attestsAdultEligibility: "true",
+        attestsAuthorizationObtained: "true",
+        justification: "Autorização confirmada",
+        version: "4",
+      }),
+    );
+    expect(result).toMatchObject({
+      kind: "conflict",
+      currentAuthorization: { authorized: true, version: 5 },
+      values: {
+        authorized: true,
+        attestsAdultEligibility: true,
+        attestsAuthorizationObtained: true,
+        justification: "Autorização confirmada",
+      },
+    });
+    expect(publicAuthorizationMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledWith(championshipId, athleteId);
   });
 });

@@ -136,6 +136,9 @@ public class PanacheAthleteRepository implements AthleteRepository {
           entity.fullName = athlete.fullName();
           entity.canonicalName = athlete.canonicalName();
           entity.updatedAt = athlete.updatedAt();
+          entity.publicRosterAuthorized = athlete.publicRosterAuthorized();
+          entity.publicRosterAuthorizationChangedBy = athlete.publicRosterAuthorizationChangedBy();
+          entity.publicRosterAuthorizationChangedAt = athlete.publicRosterAuthorizationChangedAt();
           return entities.flush().map(ignored -> AthleteEntityMapper.toDomain(entity));
         });
   }

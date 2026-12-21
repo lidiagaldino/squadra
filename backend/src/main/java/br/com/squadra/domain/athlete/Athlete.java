@@ -12,7 +12,31 @@ public record Athlete(
     String canonicalName,
     Instant createdAt,
     Instant updatedAt,
-    long version) {
+    long version,
+    boolean publicRosterAuthorized,
+    UUID publicRosterAuthorizationChangedBy,
+    Instant publicRosterAuthorizationChangedAt) {
+
+  public Athlete(
+      UUID id,
+      UUID championshipId,
+      String fullName,
+      String canonicalName,
+      Instant createdAt,
+      Instant updatedAt,
+      long version) {
+    this(
+        id,
+        championshipId,
+        fullName,
+        canonicalName,
+        createdAt,
+        updatedAt,
+        version,
+        false,
+        null,
+        null);
+  }
 
   public Athlete {
     Objects.requireNonNull(id, "id is required");
@@ -30,24 +54,76 @@ public record Athlete(
       throw new IllegalArgumentException("updatedAt cannot precede createdAt");
     }
     if (version < 0) throw new IllegalArgumentException("version cannot be negative");
+    if ((publicRosterAuthorizationChangedBy == null)
+        != (publicRosterAuthorizationChangedAt == null)) {
+      throw new IllegalArgumentException("public authorization actor and timestamp must be paired");
+    }
+    if (publicRosterAuthorized
+        && (publicRosterAuthorizationChangedBy == null
+            || publicRosterAuthorizationChangedAt == null)) {
+      throw new IllegalArgumentException("authorized athlete requires authorization metadata");
+    }
+    if (publicRosterAuthorizationChangedAt != null
+        && publicRosterAuthorizationChangedAt.isBefore(createdAt)) {
+      throw new IllegalArgumentException("authorization timestamp cannot precede creation");
+    }
   }
 
   public static Athlete create(UUID id, UUID championshipId, String rawFullName, Instant now) {
     String fullName = normalizeName(rawFullName);
     validateName(fullName);
-    return new Athlete(id, championshipId, fullName, canonicalName(fullName), now, now, 0);
+    return new Athlete(
+        id, championshipId, fullName, canonicalName(fullName), now, now, 0, false, null, null);
   }
 
   public Athlete rename(String rawFullName, Instant now) {
     String normalized = normalizeName(rawFullName);
     validateName(normalized);
     return new Athlete(
-        id, championshipId, normalized, canonicalName(normalized), createdAt, now, version);
+        id,
+        championshipId,
+        normalized,
+        canonicalName(normalized),
+        createdAt,
+        now,
+        version,
+        publicRosterAuthorized,
+        publicRosterAuthorizationChangedBy,
+        publicRosterAuthorizationChangedAt);
   }
 
   public Athlete withVersion(long updatedVersion) {
     return new Athlete(
-        id, championshipId, fullName, canonicalName, createdAt, updatedAt, updatedVersion);
+        id,
+        championshipId,
+        fullName,
+        canonicalName,
+        createdAt,
+        updatedAt,
+        updatedVersion,
+        publicRosterAuthorized,
+        publicRosterAuthorizationChangedBy,
+        publicRosterAuthorizationChangedAt);
+  }
+
+  public Athlete changePublicRosterAuthorization(
+      boolean authorized, UUID actorUserId, Instant now) {
+    Objects.requireNonNull(actorUserId, "actorUserId is required");
+    Objects.requireNonNull(now, "authorization timestamp is required");
+    if (now.isBefore(createdAt)) {
+      throw new IllegalArgumentException("authorization timestamp cannot precede creation");
+    }
+    return new Athlete(
+        id,
+        championshipId,
+        fullName,
+        canonicalName,
+        createdAt,
+        now,
+        version,
+        authorized,
+        actorUserId,
+        now);
   }
 
   public static String normalizeName(String rawName) {

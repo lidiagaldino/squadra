@@ -199,6 +199,192 @@ class ChampionshipAthleteResourceTest {
   }
 
   @Test
+  void managesPublicAuthorizationWithExplicitAdultAttestationsAuditAndIsolation() {
+    var owner = provision("athlete-authorization-owner");
+    var manager = provision("athlete-authorization-manager");
+    var reader = provision("athlete-authorization-reader");
+    var outsider = provision("athlete-authorization-outsider");
+    UUID championship = createChampionship(owner.token());
+    UUID otherChampionship = createChampionship(owner.token());
+    addMember(championship, manager.userId());
+    addMember(championship, reader.userId());
+    grant(owner.token(), championship, manager.userId());
+    UUID athleteId =
+        UUID.fromString(
+            create(owner.token(), championship, "Ana Souza", "Cadastro", false)
+                .then()
+                .statusCode(201)
+                .extract()
+                .jsonPath()
+                .getString("id"));
+
+    assertEquals(
+        false,
+        getAthlete(owner.token(), championship, athleteId)
+            .then()
+            .statusCode(200)
+            .extract()
+            .jsonPath()
+            .getBoolean("publicRosterAuthorized"));
+    assertProblem(
+        updatePublicAuthorization(
+            outsider.token(), championship, athleteId, "bad", true, true, true, "Cadastro"),
+        404);
+    assertProblem(
+        updatePublicAuthorization(
+            reader.token(), championship, athleteId, "bad", true, true, true, "Cadastro"),
+        403);
+    assertProblem(
+        updatePublicAuthorization(
+            owner.token(), otherChampionship, athleteId, "\"0\"", true, true, true, "Cadastro"),
+        404);
+
+    updatePublicAuthorization(
+            owner.token(), championship, athleteId, "\"0\"", true, false, true, "Cadastro")
+        .then()
+        .statusCode(400)
+        .body("code", org.hamcrest.Matchers.equalTo("PUBLIC_AUTHORIZATION_ATTESTATION_REQUIRED"));
+    assertProblem(
+        updatePublicAuthorization(
+            owner.token(), championship, athleteId, null, true, true, true, "Cadastro"),
+        428);
+    assertProblem(
+        updatePublicAuthorization(
+            owner.token(), championship, athleteId, "W/\"0\"", true, true, true, "Cadastro"),
+        400);
+
+    Response grant =
+        updatePublicAuthorization(
+            owner.token(),
+            championship,
+            athleteId,
+            "\"0\"",
+            true,
+            true,
+            true,
+            "Autorização pública adulta obtida");
+    grant
+        .then()
+        .statusCode(200)
+        .header("ETag", "\"1\"")
+        .body("athleteId", org.hamcrest.Matchers.equalTo(athleteId.toString()))
+        .body("authorized", org.hamcrest.Matchers.equalTo(true))
+        .body("version", org.hamcrest.Matchers.equalTo(1));
+    assertEquals(
+        1L,
+        count(
+            "SELECT count(*) FROM athletes WHERE id=$1 AND public_roster_authorized=true AND public_roster_authorization_changed_by=$2 AND public_roster_authorization_changed_at IS NOT NULL",
+            Tuple.of(athleteId, owner.userId())));
+    assertEquals(1L, auditCount(championship, "PUBLIC_ROSTER_AUTHORIZATION_GRANTED"));
+    assertEquals(
+        1L,
+        count(
+            "SELECT count(*) FROM business_audit_events WHERE resource_id=$1 AND actor_user_id=$2 AND before_after::text LIKE '%publicRosterAuthorized%' AND before_after::text NOT LIKE '%true%' AND before_after::text NOT LIKE '%false%'",
+            Tuple.of(athleteId, owner.userId())));
+
+    Response noOpGrant =
+        updatePublicAuthorization(
+            manager.token(), championship, athleteId, "\"1\"", true, null, null, null);
+    noOpGrant.then().statusCode(200).header("ETag", "\"1\"");
+    assertEquals(1L, auditCount(championship, "PUBLIC_ROSTER_AUTHORIZATION_GRANTED"));
+
+    assertProblem(
+        updatePublicAuthorization(
+            manager.token(), championship, athleteId, "\"1\"", false, null, null, null),
+        400);
+    Response revoked =
+        updatePublicAuthorization(
+            manager.token(),
+            championship,
+            athleteId,
+            "\"1\"",
+            false,
+            null,
+            null,
+            "Pedido recebido");
+    revoked
+        .then()
+        .statusCode(200)
+        .header("ETag", "\"2\"")
+        .body("authorized", org.hamcrest.Matchers.equalTo(false));
+    assertEquals(
+        1L,
+        count(
+            "SELECT count(*) FROM athletes WHERE id=$1 AND public_roster_authorized=false AND public_roster_authorization_changed_by=$2 AND public_roster_authorization_changed_at IS NOT NULL AND version=2",
+            Tuple.of(athleteId, manager.userId())));
+    assertEquals(1L, auditCount(championship, "PUBLIC_ROSTER_AUTHORIZATION_REVOKED"));
+    updatePublicAuthorization(
+            manager.token(), championship, athleteId, "\"2\"", false, null, null, null)
+        .then()
+        .statusCode(200)
+        .header("ETag", "\"2\"");
+    assertEquals(1L, auditCount(championship, "PUBLIC_ROSTER_AUTHORIZATION_REVOKED"));
+    assertProblem(
+        updatePublicAuthorization(
+            owner.token(), championship, athleteId, "\"0\"", true, true, true, "Cadastro"),
+        412);
+
+    execute(
+        "CREATE OR REPLACE FUNCTION test_reject_public_authorization_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action = 'PUBLIC_ROSTER_AUTHORIZATION_GRANTED' THEN RAISE EXCEPTION 'forced audit failure'; END IF; RETURN NEW; END $$");
+    execute(
+        "CREATE TRIGGER test_reject_public_authorization_audit BEFORE INSERT ON business_audit_events FOR EACH ROW EXECUTE FUNCTION test_reject_public_authorization_audit()");
+    try {
+      assertProblem(
+          updatePublicAuthorization(
+              owner.token(),
+              championship,
+              athleteId,
+              "\"2\"",
+              true,
+              true,
+              true,
+              "Concessão para teste de rollback"),
+          500);
+      assertEquals(
+          1L,
+          count(
+              "SELECT count(*) FROM athletes WHERE id=$1 AND public_roster_authorized=false AND version=2",
+              Tuple.of(athleteId)));
+      assertEquals(1L, auditCount(championship, "PUBLIC_ROSTER_AUTHORIZATION_GRANTED"));
+    } finally {
+      execute(
+          "DROP TRIGGER IF EXISTS test_reject_public_authorization_audit ON business_audit_events");
+      execute("DROP FUNCTION IF EXISTS test_reject_public_authorization_audit()");
+    }
+  }
+
+  @Test
+  void postgresRequiresConsistentPublicAuthorizationActorAndTimestamp() {
+    var owner = provision("athlete-authorization-constraint-owner");
+    UUID championship = createChampionship(owner.token());
+    UUID athleteId =
+        UUID.fromString(
+            create(owner.token(), championship, "Atleta privada", "Cadastro", false)
+                .then()
+                .statusCode(201)
+                .extract()
+                .jsonPath()
+                .getString("id"));
+    assertEquals(
+        1L,
+        count(
+            "SELECT count(*) FROM athletes WHERE id=$1 AND public_roster_authorized=false AND public_roster_authorization_changed_by IS NULL AND public_roster_authorization_changed_at IS NULL",
+            Tuple.of(athleteId)));
+
+    assertDatabaseFailure(
+        pool.preparedQuery("UPDATE athletes SET public_roster_authorized=true WHERE id=$1")
+            .execute(Tuple.of(athleteId)));
+    assertDatabaseFailure(
+        pool.preparedQuery(
+                "UPDATE athletes SET public_roster_authorization_changed_by=$2 WHERE id=$1")
+            .execute(Tuple.of(athleteId, owner.userId())));
+    assertDatabaseFailure(
+        pool.preparedQuery(
+                "UPDATE athletes SET public_roster_authorization_changed_at=now() WHERE id=$1")
+            .execute(Tuple.of(athleteId)));
+  }
+
+  @Test
   void serializesEquivalentNameCreationAndRollsBackAuditedMutations() {
     var owner = provision("athlete-concurrent-owner");
     UUID championship = createChampionship(owner.token());
@@ -403,6 +589,28 @@ class ChampionshipAthleteResourceTest {
             .body(Map.of("justification", justification));
     if (etag != null) request.header("If-Match", etag);
     return request.post(athletesPath(championship) + "/" + athlete + "/removal");
+  }
+
+  private Response updatePublicAuthorization(
+      String token,
+      UUID championship,
+      UUID athlete,
+      String etag,
+      boolean authorized,
+      Boolean attestsAdultEligibility,
+      Boolean attestsAuthorizationObtained,
+      String justification) {
+    var body = new java.util.LinkedHashMap<String, Object>();
+    body.put("authorized", authorized);
+    if (attestsAdultEligibility != null)
+      body.put("attestsAdultEligibility", attestsAdultEligibility);
+    if (attestsAuthorizationObtained != null) {
+      body.put("attestsAuthorizationObtained", attestsAuthorizationObtained);
+    }
+    if (justification != null) body.put("justification", justification);
+    var request = given().auth().oauth2(token).contentType(ContentType.JSON).body(body);
+    if (etag != null) request.header("If-Match", etag);
+    return request.patch(athletesPath(championship) + "/" + athlete + "/public-authorization");
   }
 
   private String athletesPath(UUID championship) {

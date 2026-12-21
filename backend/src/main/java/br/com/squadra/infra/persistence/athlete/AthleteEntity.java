@@ -29,6 +29,15 @@ public class AthleteEntity {
   @Column(name = "updated_at", nullable = false)
   public Instant updatedAt;
 
+  @Column(name = "public_roster_authorized", nullable = false)
+  public boolean publicRosterAuthorized;
+
+  @Column(name = "public_roster_authorization_changed_by")
+  public UUID publicRosterAuthorizationChangedBy;
+
+  @Column(name = "public_roster_authorization_changed_at")
+  public Instant publicRosterAuthorizationChangedAt;
+
   @Version
   @Column(nullable = false)
   public long version;

@@ -207,6 +207,34 @@ class TeamMigrationUpgradeTest {
                 statement,
                 "SELECT count(*) FROM team_roster_memberships WHERE id='" + membership + "'"));
       }
+
+      Flyway.configure()
+          .dataSource(flyway.getConfiguration().getDataSource())
+          .schemas(schema)
+          .defaultSchema(schema)
+          .locations("classpath:db/migration")
+          .target(MigrationVersion.fromVersion("13"))
+          .load()
+          .migrate();
+
+      try (Connection connection = dataSource.getConnection();
+          Statement statement = connection.createStatement()) {
+        connection.setSchema(schema);
+        assertEquals(
+            1L,
+            scalar(
+                statement,
+                "SELECT count(*) FROM athletes WHERE id='"
+                    + athlete
+                    + "' AND public_roster_authorized=false"
+                    + " AND public_roster_authorization_changed_by IS NULL"
+                    + " AND public_roster_authorization_changed_at IS NULL"));
+        assertEquals(
+            1L,
+            scalar(
+                statement,
+                "SELECT count(*) FROM business_audit_events WHERE id='" + auditEvent + "'"));
+      }
     } finally {
       try (Connection connection = dataSource.getConnection();
           Statement statement = connection.createStatement()) {

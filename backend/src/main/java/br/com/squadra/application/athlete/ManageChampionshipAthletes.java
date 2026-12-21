@@ -273,6 +273,81 @@ public class ManageChampionshipAthletes {
                 }));
   }
 
+  public Uni<Athlete> updatePublicRosterAuthorization(
+      UUID championshipId,
+      UUID athleteId,
+      String ifMatch,
+      boolean authorized,
+      boolean attestsAdultEligibility,
+      boolean attestsAuthorizationObtained,
+      String justification) {
+    return unitOfWork.withTransaction(() ->
+        authorizeManage(championshipId)
+            .flatMap(actor ->
+                find(championshipId, athleteId, true)
+                    .flatMap(current -> {
+                      final long expectedVersion;
+                      try {
+                        expectedVersion = MembershipPrecondition.expectedVersion(ifMatch);
+                      } catch (RuntimeException exception) {
+                        return Uni.createFrom().failure(exception);
+                      }
+                      if (current.version() != expectedVersion) {
+                        return Uni.createFrom()
+                            .failure(new AthleteFailure(AthleteFailure.Code.VERSION_STALE));
+                      }
+
+                      if (current.publicRosterAuthorized() == authorized) {
+                        if (justification != null) {
+                          try {
+                            normalizeJustification(justification);
+                          } catch (IllegalArgumentException exception) {
+                            return Uni.createFrom()
+                                .failure(
+                                    new AthleteFailure(AthleteFailure.Code.INVALID_JUSTIFICATION));
+                          }
+                        }
+                        return Uni.createFrom().item(current);
+                      }
+
+                      if (authorized
+                          && (!attestsAdultEligibility || !attestsAuthorizationObtained)) {
+                        return Uni.createFrom()
+                            .failure(
+                                new AthleteFailure(
+                                    AthleteFailure.Code.INVALID_PUBLIC_AUTHORIZATION_ATTESTATION));
+                      }
+
+                      final String reason;
+                      try {
+                        reason = normalizeJustification(justification);
+                      } catch (IllegalArgumentException exception) {
+                        return Uni.createFrom()
+                            .failure(new AthleteFailure(AthleteFailure.Code.INVALID_JUSTIFICATION));
+                      }
+                      Athlete changed =
+                          current.changePublicRosterAuthorization(
+                              authorized, actor.userId(), now());
+                      BusinessAuditAction action =
+                          authorized
+                              ? BusinessAuditAction.PUBLIC_ROSTER_AUTHORIZATION_GRANTED
+                              : BusinessAuditAction.PUBLIC_ROSTER_AUTHORIZATION_REVOKED;
+                      return athletes
+                          .update(changed, expectedVersion)
+                          .flatMap(updated ->
+                              audit
+                                  .append(
+                                      athleteEvent(
+                                          championshipId,
+                                          actor.userId(),
+                                          athleteId,
+                                          action,
+                                          Set.of("publicRosterAuthorized"),
+                                          reason))
+                                  .replaceWith(updated));
+                    })));
+  }
+
   private Uni<Actor> authorizeManage(UUID championshipId) {
     return currentUserId()
         .flatMap(userId ->

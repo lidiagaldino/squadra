@@ -5,6 +5,7 @@ import type {
   ChampionshipAthleteListItem,
   ChampionshipAthletePage,
   PotentialDuplicateAthlete,
+  PublicRosterAuthorizationResult,
   VersionedChampionshipAthlete,
 } from "./athlete-types";
 import {
@@ -285,4 +286,77 @@ export async function removeChampionshipAthlete(
     },
   );
   if (!response.ok) throw await responseError(response);
+}
+
+export async function setAthletePublicRosterAuthorization(
+  championshipId: string,
+  athleteId: string,
+  expectedVersion: number,
+  input: {
+    authorized: boolean;
+    attestsAdultEligibility?: boolean;
+    attestsAuthorizationObtained?: boolean;
+    justification?: string | null;
+  },
+): Promise<PublicRosterAuthorizationResult> {
+  validateChampionshipId(championshipId);
+  validateAthleteId(athleteId);
+  if (
+    !Number.isSafeInteger(expectedVersion) ||
+    expectedVersion < 0 ||
+    typeof input.authorized !== "boolean" ||
+    (input.attestsAdultEligibility !== undefined &&
+      typeof input.attestsAdultEligibility !== "boolean") ||
+    (input.attestsAuthorizationObtained !== undefined &&
+      typeof input.attestsAuthorizationObtained !== "boolean") ||
+    (input.justification !== undefined &&
+      input.justification !== null &&
+      typeof input.justification !== "string")
+  ) {
+    throw new ChampionshipApiError("invalid");
+  }
+
+  const response = await authorizedFetch(
+    `/api/v1/championships/${encodeURIComponent(championshipId)}/athletes/${encodeURIComponent(athleteId)}/public-authorization`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "If-Match": `"${expectedVersion}"`,
+      },
+      body: JSON.stringify({
+        authorized: input.authorized,
+        ...(input.attestsAdultEligibility === undefined
+          ? {}
+          : { attestsAdultEligibility: input.attestsAdultEligibility }),
+        ...(input.attestsAuthorizationObtained === undefined
+          ? {}
+          : {
+              attestsAuthorizationObtained: input.attestsAuthorizationObtained,
+            }),
+        ...(input.justification === undefined
+          ? {}
+          : { justification: input.justification }),
+      }),
+    },
+  );
+  if (!response.ok) throw await responseError(response);
+  const payload = record(await json(response));
+  const etag = response.headers.get("ETag");
+  if (
+    !payload ||
+    payload.athleteId !== athleteId ||
+    payload.authorized !== input.authorized ||
+    !Number.isSafeInteger(payload.version) ||
+    (payload.version as number) < expectedVersion ||
+    etag !== `"${payload.version}"`
+  ) {
+    throw new ChampionshipApiError("unavailable");
+  }
+  return {
+    athleteId,
+    authorized: input.authorized,
+    version: payload.version as number,
+    etag,
+  };
 }

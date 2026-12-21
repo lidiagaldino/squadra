@@ -2966,3 +2966,164 @@ test("I04.4 roster UI supports category rules, shirts, transfer and history", as
   await outsiderContext.close();
   expect(directBackendRequests).toEqual([]);
 });
+
+test("adult athlete public disclosure authorization is explicit, private and revocable", async ({
+  browser,
+  page,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const suffix = Date.now();
+  const ownerEmail = `i045-authorization-${suffix}@squadra.test`;
+  const ownerPassword = "SquadraE2e!2026Authorization";
+  await registerOrganizer(page, ownerEmail, ownerPassword);
+
+  await page.goto("/championships/new");
+  await page
+    .getByLabel("Nome do campeonato *")
+    .fill(`I04.5 Privacidade ${suffix}`);
+  await page.getByRole("button", { name: "Criar campeonato" }).click();
+  const detailsLink = page.getByRole("link", {
+    name: "Ver detalhes do campeonato",
+  });
+  const detailsPath = await detailsLink.getAttribute("href");
+  expect(detailsPath).toMatch(/^\/championships\/[0-9a-f-]{36}$/i);
+
+  const athleteName = `Atleta adulta sintética ${suffix}`;
+  await page.goto(`${detailsPath}/athletes/new`);
+  await page.getByLabel("Nome completo *").fill(athleteName);
+  await page
+    .getByLabel("Justificativa *")
+    .fill("Cadastro sintético de validação");
+  await page.getByRole("button", { name: "Cadastrar atleta" }).click();
+  await expect(
+    page.getByText("Atleta cadastrada.", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Ver cadastro" }).click();
+  await expect(page.getByRole("heading", { name: athleteName })).toBeVisible();
+  const athleteDetailsPath = page.url();
+  await expect(
+    page.getByText(
+      "Não há autorização registrada. O cadastro permanece privado e não é publicado.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalOverflow(page, 390);
+  await checkA11y(page, "I04.5 private athlete details mobile");
+  await mkdir(join(testInfo.outputDir, "i04.5"), { recursive: true });
+  await page.screenshot({
+    path: join(testInfo.outputDir, "i04.5", "authorization-private-390.png"),
+    fullPage: true,
+  });
+
+  const concurrentContext = await browser.newContext();
+  const concurrentPage = await concurrentContext.newPage();
+  await login(concurrentPage, { email: ownerEmail, password: ownerPassword });
+  await concurrentPage.goto(`${athleteDetailsPath}/edit`);
+  await concurrentPage
+    .getByLabel("Nome completo *")
+    .fill(`${athleteName} Silva`);
+  await concurrentPage
+    .getByLabel("Justificativa *")
+    .fill("Correção concorrente do nome sintético");
+  await concurrentPage
+    .getByRole("button", { name: "Salvar alterações" })
+    .click();
+  await expect(
+    concurrentPage.getByText("Cadastro atualizado.", { exact: true }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Registrar autorização" }).click();
+  const grantDialog = page.getByRole("dialog", {
+    name: "Registrar autorização?",
+  });
+  await expect(grantDialog).toBeVisible();
+  const adultAttestation = grantDialog.getByLabel(
+    "Confirmo que esta atleta é adulta e elegível para esta autorização.",
+  );
+  const authorizationAttestation = grantDialog.getByLabel(
+    "Confirmo que a autorização para divulgar o nome e os números de camisa foi obtida.",
+  );
+  await tabUntilFocused(page, adultAttestation);
+  await adultAttestation.check();
+  await authorizationAttestation.check();
+  await grantDialog
+    .getByLabel("Justificativa *")
+    .fill("Autorização expressa confirmada para divulgação futura");
+  await grantDialog
+    .getByRole("button", { name: "Confirmar autorização" })
+    .click();
+  await expect(grantDialog.getByRole("alert")).toContainText(
+    "O cadastro foi alterado",
+  );
+  await expect(grantDialog.getByLabel("Justificativa *")).toHaveValue(
+    "Autorização expressa confirmada para divulgação futura",
+  );
+  await grantDialog
+    .getByRole("button", { name: "Revisar versão atual" })
+    .click();
+  await expect(
+    grantDialog.getByText(/Estado atual: sem autorização/),
+  ).toBeVisible();
+  await expect(adultAttestation).toBeChecked();
+  await expect(authorizationAttestation).toBeChecked();
+  await checkA11y(
+    page,
+    "I04.5 adult eligibility and authorization confirmation",
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expectNoHorizontalOverflow(page, 1440);
+  await checkA11y(page, "I04.5 adult eligibility and authorization desktop");
+  await page.screenshot({
+    path: join(testInfo.outputDir, "i04.5", "authorization-grant-1440.png"),
+    fullPage: true,
+  });
+  await grantDialog
+    .getByRole("button", { name: "Confirmar autorização" })
+    .click();
+  await expect(
+    page.getByText(
+      "Há autorização registrada para uso futuro do nome e dos números de camisa.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("status")
+      .getByText(
+        "Autorização registrada para uso futuro. Nada foi publicado.",
+        { exact: true },
+      ),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Não há página pública de atletas nesta etapa."),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Revogar autorização" }).click();
+  const revokeDialog = page.getByRole("dialog", {
+    name: "Revogar autorização?",
+  });
+  await expect(revokeDialog).toBeVisible();
+  await revokeDialog
+    .getByLabel("Justificativa *")
+    .fill("Pedido de revogação registrado");
+  await revokeDialog
+    .getByRole("button", { name: "Confirmar revogação" })
+    .click();
+  await expect(
+    page.getByText(
+      "Não há autorização registrada. O cadastro permanece privado e não é publicado.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("status")
+      .getByText("Autorização revogada. Nada foi publicado.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Registrar autorização" }),
+  ).toBeVisible();
+  await concurrentContext.close();
+});

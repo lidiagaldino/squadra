@@ -14,6 +14,9 @@ public final class AthleteEntityMapper {
     entity.canonicalName = athlete.canonicalName();
     entity.createdAt = athlete.createdAt();
     entity.updatedAt = athlete.updatedAt();
+    entity.publicRosterAuthorized = athlete.publicRosterAuthorized();
+    entity.publicRosterAuthorizationChangedBy = athlete.publicRosterAuthorizationChangedBy();
+    entity.publicRosterAuthorizationChangedAt = athlete.publicRosterAuthorizationChangedAt();
     entity.version = athlete.version();
     return entity;
   }
@@ -26,6 +29,9 @@ public final class AthleteEntityMapper {
         entity.canonicalName,
         entity.createdAt,
         entity.updatedAt,
-        entity.version);
+        entity.version,
+        entity.publicRosterAuthorized,
+        entity.publicRosterAuthorizationChangedBy,
+        entity.publicRosterAuthorizationChangedAt);
   }
 }

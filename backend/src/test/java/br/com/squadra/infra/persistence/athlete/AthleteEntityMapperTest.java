@@ -28,4 +28,31 @@ class AthleteEntityMapperTest {
     assertEquals(4, entity.version);
     assertEquals(athlete, AthleteEntityMapper.toDomain(entity));
   }
+
+  @Test
+  void roundTripsDisclosureAuthorizationAndLastActorMetadata() {
+    var athleteId = UUID.randomUUID();
+    var championshipId = UUID.randomUUID();
+    var actorId = UUID.randomUUID();
+    var createdAt = Instant.parse("2026-12-18T12:00:00Z");
+    var changedAt = createdAt.plusSeconds(50);
+    var athlete =
+        new Athlete(
+            athleteId,
+            championshipId,
+            "Ação Souza",
+            "ação souza",
+            createdAt,
+            changedAt,
+            5,
+            true,
+            actorId,
+            changedAt);
+
+    AthleteEntity entity = AthleteEntityMapper.toEntity(athlete);
+    assertEquals(true, entity.publicRosterAuthorized);
+    assertEquals(actorId, entity.publicRosterAuthorizationChangedBy);
+    assertEquals(changedAt, entity.publicRosterAuthorizationChangedAt);
+    assertEquals(athlete, AthleteEntityMapper.toDomain(entity));
+  }
 }

@@ -1,11 +1,16 @@
 package br.com.squadra.application.athlete;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -19,6 +24,7 @@ import br.com.squadra.application.user.AuthenticatedIdentity;
 import br.com.squadra.application.user.CurrentIdentityProvider;
 import br.com.squadra.application.user.ReactiveUnitOfWork;
 import br.com.squadra.application.user.UserRepository;
+import br.com.squadra.domain.access.BusinessAuditAction;
 import br.com.squadra.domain.access.BusinessAuditEvent;
 import br.com.squadra.domain.athlete.Athlete;
 import br.com.squadra.domain.championship.ChampionshipMember;
@@ -36,6 +42,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 class ManageChampionshipAthletesTest {
 
@@ -172,6 +179,7 @@ class ManageChampionshipAthletesTest {
             .indefinitely()
             .fullName());
 
+    clearInvocations(athletes, audit);
     useCollaborator();
     when(permissions.findForMember(championshipId, collaboratorId))
         .thenReturn(Uni.createFrom().item(Set.of(MembershipPermission.MANAGE_ATHLETES)));
@@ -268,6 +276,137 @@ class ManageChampionshipAthletesTest {
         AthleteFailure.class,
         () -> useCase.delete(championshipId, athleteId, "\"0\"", " ").await().indefinitely());
     verify(athletes, org.mockito.Mockito.times(2)).delete(any(Athlete.class), eq(0L));
+  }
+
+  @Test
+  void grantsAndRevokesPublicAuthorizationWithCommittedVersionsAndAudit() {
+    Athlete granted =
+        useCase
+            .updatePublicRosterAuthorization(
+                championshipId,
+                athleteId,
+                "\"0\"",
+                true,
+                true,
+                true,
+                "Autorização de atleta adulta")
+            .await()
+            .indefinitely();
+    assertTrue(granted.publicRosterAuthorized());
+    assertEquals(1, granted.version());
+    assertEquals(ownerId, granted.publicRosterAuthorizationChangedBy());
+    assertEquals(NOW, granted.publicRosterAuthorizationChangedAt());
+
+    when(athletes.findByChampionshipAndId(championshipId, athleteId, true))
+        .thenReturn(Uni.createFrom().item(Optional.of(granted)));
+    Athlete revoked =
+        useCase
+            .updatePublicRosterAuthorization(
+                championshipId, athleteId, "\"1\"", false, false, false, "Autorização revogada")
+            .await()
+            .indefinitely();
+    assertFalse(revoked.publicRosterAuthorized());
+    assertEquals(2, revoked.version());
+    assertEquals(ownerId, revoked.publicRosterAuthorizationChangedBy());
+    assertEquals(NOW, revoked.publicRosterAuthorizationChangedAt());
+
+    ArgumentCaptor<BusinessAuditEvent> events = ArgumentCaptor.forClass(BusinessAuditEvent.class);
+    verify(audit, times(2)).append(events.capture());
+    assertEquals(
+        List.of(
+            BusinessAuditAction.PUBLIC_ROSTER_AUTHORIZATION_GRANTED,
+            BusinessAuditAction.PUBLIC_ROSTER_AUTHORIZATION_REVOKED),
+        events.getAllValues().stream().map(BusinessAuditEvent::action).toList());
+    assertEquals(
+        Set.of("publicRosterAuthorized"), events.getAllValues().getFirst().changedFields());
+  }
+
+  @Test
+  void noOpsDoNotRequireJustificationOrAttestationAndDoNotWriteAudit() {
+    Athlete unchanged =
+        useCase
+            .updatePublicRosterAuthorization(
+                championshipId, athleteId, "\"0\"", false, false, false, null)
+            .await()
+            .indefinitely();
+
+    assertFalse(unchanged.publicRosterAuthorized());
+    assertEquals(0, unchanged.version());
+    verify(athletes, never()).update(any(Athlete.class), anyLong());
+    verify(audit, never()).append(any(BusinessAuditEvent.class));
+  }
+
+  @Test
+  void validatesAdultAndAuthorizationAttestationsJustificationAndPreconditions() {
+    assertThrows(
+        AthleteFailure.class,
+        () ->
+            useCase
+                .updatePublicRosterAuthorization(
+                    championshipId, athleteId, "\"0\"", true, false, true, "Cadastro")
+                .await()
+                .indefinitely());
+    assertThrows(
+        AthleteFailure.class,
+        () ->
+            useCase
+                .updatePublicRosterAuthorization(
+                    championshipId, athleteId, "\"0\"", true, true, false, "Cadastro")
+                .await()
+                .indefinitely());
+    assertThrows(
+        AthleteFailure.class,
+        () ->
+            useCase
+                .updatePublicRosterAuthorization(
+                    championshipId, athleteId, "\"0\"", true, true, true, " ")
+                .await()
+                .indefinitely());
+    assertThrows(
+        AthleteFailure.class,
+        () ->
+            useCase
+                .updatePublicRosterAuthorization(
+                    championshipId, athleteId, "\"0\"", true, true, true, "r".repeat(501))
+                .await()
+                .indefinitely());
+    assertThrows(
+        br.com.squadra.application.championship.MissingMembershipPreconditionException.class,
+        () ->
+            useCase
+                .updatePublicRosterAuthorization(
+                    championshipId, athleteId, null, false, false, false, null)
+                .await()
+                .indefinitely());
+    assertThrows(
+        br.com.squadra.application.championship.InvalidMembershipPreconditionException.class,
+        () ->
+            useCase
+                .updatePublicRosterAuthorization(
+                    championshipId, athleteId, "*", false, false, false, null)
+                .await()
+                .indefinitely());
+    assertThrows(
+        AthleteFailure.class,
+        () ->
+            useCase
+                .updatePublicRosterAuthorization(
+                    championshipId, athleteId, "\"1\"", false, false, false, null)
+                .await()
+                .indefinitely());
+
+    clearInvocations(athletes, audit);
+    useCollaborator();
+    assertThrows(
+        InsufficientChampionshipPermissionException.class,
+        () ->
+            useCase
+                .updatePublicRosterAuthorization(
+                    championshipId, athleteId, "bad", true, true, true, "Cadastro")
+                .await()
+                .indefinitely());
+    verify(athletes, never()).findByChampionshipAndId(championshipId, athleteId, true);
+    verify(audit, never()).append(any(BusinessAuditEvent.class));
   }
 
   private void useCollaborator() {

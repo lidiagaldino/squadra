@@ -51,4 +51,28 @@ class BusinessAuditAthleteTest {
                 Instant.now(),
                 Set.of("fullName")));
   }
+
+  @Test
+  void disclosureAuditUsesAthleteResourceAndDoesNotStoreAuthorizationValues() {
+    var event =
+        new BusinessAuditEvent(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            BusinessAuditAction.PUBLIC_ROSTER_AUTHORIZATION_GRANTED,
+            null,
+            null,
+            "Autorização adulta confirmada",
+            Instant.parse("2026-12-20T12:00:00Z"),
+            Set.of("publicRosterAuthorized"));
+    var entity = BusinessAuditEventEntityMapper.toEntity(event);
+    assertEquals("ATHLETE", entity.resourceType);
+    assertEquals("PUBLIC_ROSTER_AUTHORIZATION_GRANTED", entity.action);
+    assertEquals(
+        Set.of("publicRosterAuthorized"),
+        Set.copyOf((java.util.Collection<?>) entity.beforeAfter.get("changedFields")));
+    assertFalse(entity.beforeAfter.containsKey("name"));
+    assertFalse(entity.beforeAfter.toString().contains("Autorização adulta"));
+  }
 }
