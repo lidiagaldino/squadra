@@ -19,6 +19,25 @@ vi.mock("@opentelemetry/api", () => ({
         "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
     }),
   },
+  trace: {
+    getTracer: vi.fn(() => ({
+      startActiveSpan: vi.fn((_name, _options, callback) =>
+        callback({
+          setAttribute: vi.fn(),
+          setStatus: vi.fn(),
+          end: vi.fn(),
+        }),
+      ),
+    })),
+  },
+  metrics: {
+    getMeter: vi.fn(() => ({
+      createHistogram: vi.fn(() => ({ record: vi.fn() })),
+      createCounter: vi.fn(() => ({ add: vi.fn() })),
+    })),
+  },
+  SpanKind: { CLIENT: 2 },
+  SpanStatusCode: { ERROR: 2 },
 }));
 
 const auth0Mock = vi.mocked(auth0);

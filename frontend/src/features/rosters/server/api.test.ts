@@ -102,7 +102,7 @@ describe("server-only championship roster API", () => {
     ).rejects.toMatchObject({ kind: "invalid" });
     await expect(
       fetchChampionshipRosterPage(championshipId, categoryId, teamId, {
-        cursor: "x".repeat(257),
+        cursor: "x".repeat(2049),
       }),
     ).rejects.toMatchObject({ kind: "invalid" });
     await expect(
@@ -176,6 +176,24 @@ describe("server-only championship roster API", () => {
     expect(requestMock).toHaveBeenCalledTimes(2);
     expect(requestMock.mock.calls[0]?.[0]).toContain("limit=100");
     expect(requestMock.mock.calls[1]?.[0]).toContain("cursor=next");
+  });
+
+  it("accepts the backend roster cursor length on later pages", async () => {
+    const backendCursor = "x".repeat(300);
+    requestMock
+      .mockResolvedValueOnce(
+        response({ items: [membership], nextCursor: backendCursor }),
+      )
+      .mockResolvedValueOnce(response({ items: [], nextCursor: null }));
+
+    await expect(
+      fetchAllChampionshipRosterCount(championshipId, categoryId, teamId),
+    ).resolves.toBe(1);
+
+    const [nextPagePath] = requestMock.mock.calls[1] as [string];
+    expect(new URLSearchParams(nextPagePath.split("?")[1]).get("cursor")).toBe(
+      backendCursor,
+    );
   });
 
   it("stops safely when the roster API repeats a pagination cursor", async () => {

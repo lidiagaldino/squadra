@@ -33,6 +33,15 @@ processors:
       - context: spanevent
         statements:
           - keep_keys(spanevent.attributes, [])
+  transform/sanitize-metrics:
+    error_mode: propagate
+    metric_statements:
+      - context: resource
+        statements:
+          - keep_keys(resource.attributes, ["service.name", "service.version", "deployment.environment.name"])
+      - context: datapoint
+        statements:
+          - keep_keys(datapoint.attributes, ["method", "status", "outcome", "exception", "pool_name", "state", "http.request.method", "squadra.request.outcome"])
 
 exporters:
   debug:
@@ -44,4 +53,8 @@ service:
     traces:
       receivers: [otlp]
       processors: [transform/sanitize]
+      exporters: [debug]
+    metrics:
+      receivers: [otlp]
+      processors: [transform/sanitize-metrics]
       exporters: [debug]

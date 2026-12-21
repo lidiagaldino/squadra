@@ -9,6 +9,7 @@ import type {
 } from "../types";
 
 const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const maxRosterCursorLength = 2048;
 const duplicateCode = "POSSIBLE_DUPLICATE_REQUIRES_CONFIRMATION";
 const rosterConflictCodes = new Set([
   duplicateCode,
@@ -98,7 +99,8 @@ function isRosterPage(value: unknown): value is RosterPage {
       Array.isArray(page.items) &&
       page.items.every(isRosterItem) &&
       (page.nextCursor === null ||
-        (typeof page.nextCursor === "string" && page.nextCursor.length <= 256)),
+        (typeof page.nextCursor === "string" &&
+          page.nextCursor.length <= maxRosterCursorLength)),
   );
 }
 
@@ -181,7 +183,7 @@ function assertPageOptions(options: {
     limit < 1 ||
     limit > 100 ||
     (options.cursor != null &&
-      (!options.cursor || options.cursor.length > 256)) ||
+      (!options.cursor || options.cursor.length > maxRosterCursorLength)) ||
     (options.query != null &&
       (Array.from(options.query.trim().replace(/\s+/gu, " ")).length < 1 ||
         Array.from(options.query.trim().replace(/\s+/gu, " ")).length > 100))

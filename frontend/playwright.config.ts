@@ -16,6 +16,7 @@ const e2eRunId = process.env.SQUADRA_E2E_RUN_ID ?? "raw-playwright";
 const sharedE2eEnvironment = {
   SQUADRA_E2E: "true",
   SQUADRA_E2E_RUN_ID: e2eRunId,
+  SQUADRA_PERF_K6: process.env.SQUADRA_PERF_K6 ?? "",
   SQUADRA_E2E_OIDC_ISSUER: oidcIssuer,
   SQUADRA_E2E_SESSION_DURATION_SECONDS: sessionDuration,
   NODE_OPTIONS: "--dns-result-order=ipv4first",
@@ -31,6 +32,9 @@ const sharedE2eEnvironment = {
   OTEL_EXPORTER_OTLP_ENDPOINT: `https://localhost:${process.env.SQUADRA_E2E_OTEL_HTTP_PORT ?? "4322"}`,
   OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf",
   OTEL_EXPORTER_OTLP_HEADERS: process.env.SQUADRA_E2E_OTEL_AUTH_HEADER ?? "",
+  OTEL_TRACES_SAMPLER: "parentbased_traceidratio",
+  OTEL_TRACES_SAMPLER_ARG: "1.0",
+  OTEL_METRIC_EXPORT_INTERVAL: "5000",
   NODE_EXTRA_CA_CERTS: process.env.SQUADRA_E2E_OTEL_CA_CERT ?? "",
   NEXT_TELEMETRY_DISABLED: "1",
 };
@@ -81,6 +85,9 @@ export default defineConfig({
         QUARKUS_HTTP_HOST: "127.0.0.1",
         QUARKUS_OTEL_ENABLED: "true",
         QUARKUS_OTEL_TRACES_ENABLED: "true",
+        QUARKUS_OTEL_TRACES_SAMPLER: "parentbased_traceidratio",
+        QUARKUS_OTEL_TRACES_SAMPLER_ARG: "1.0",
+        QUARKUS_OTEL_METRIC_EXPORT_INTERVAL: "5000ms",
         QUARKUS_OTEL_INSTRUMENT_VERTX_HTTP: "true",
         QUARKUS_OTEL_INSTRUMENT_REST: "true",
         QUARKUS_OTEL_INSTRUMENT_VERTX_SQL_CLIENT: "true",

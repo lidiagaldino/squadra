@@ -1,6 +1,7 @@
 import "server-only";
 import {
   context,
+  metrics,
   propagation,
   SpanKind,
   SpanStatusCode,
@@ -11,6 +12,28 @@ import { auth0 } from "@/lib/server/auth/auth0";
 
 const allowedMethods = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 const forwardedRequestHeaders = new Set(["accept", "content-type", "if-match"]);
+const upstreamMeter = metrics.getMeter("squadra-web.upstream");
+const upstreamRequestDuration = upstreamMeter.createHistogram(
+  "squadra.upstream.request.duration",
+  { description: "Duration of server-to-Quarkus requests", unit: "ms" },
+);
+const upstreamRequestCount = upstreamMeter.createCounter(
+  "squadra.upstream.requests",
+  { description: "Count of server-to-Quarkus requests" },
+);
+
+function recordUpstreamRequest(
+  durationMs: number,
+  method: string,
+  outcome: "success" | "http_error" | "unavailable",
+) {
+  const attributes = {
+    "http.request.method": method,
+    "squadra.request.outcome": outcome,
+  };
+  upstreamRequestDuration.record(durationMs, attributes);
+  upstreamRequestCount.add(1, attributes);
+}
 
 export type QuarkusRequestOptions = {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -116,6 +139,7 @@ export async function quarkusFetch(
       const signal = options.signal
         ? AbortSignal.any([timeout, options.signal])
         : timeout;
+      const startedAt = performance.now();
 
       try {
         const response = await fetch(target, {
@@ -126,12 +150,22 @@ export async function quarkusFetch(
           opentelemetry: { propagateContext: false },
           signal,
         });
+        recordUpstreamRequest(
+          performance.now() - startedAt,
+          method,
+          response.status >= 400 ? "http_error" : "success",
+        );
         span.setAttribute("http.response.status_code", response.status);
         if (response.status >= 500) {
           span.setStatus({ code: SpanStatusCode.ERROR });
         }
         return response;
       } catch {
+        recordUpstreamRequest(
+          performance.now() - startedAt,
+          method,
+          "unavailable",
+        );
         span.setStatus({ code: SpanStatusCode.ERROR });
         throw new ChampionshipApiError("unavailable");
       } finally {

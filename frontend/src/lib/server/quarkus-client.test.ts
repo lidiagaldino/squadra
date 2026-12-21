@@ -5,6 +5,8 @@ import { quarkusFetch } from "./quarkus-client";
 
 const telemetryMocks = vi.hoisted(() => ({
   startActiveSpan: vi.fn(),
+  metricHistogramRecord: vi.fn(),
+  metricCounterAdd: vi.fn(),
   span: {
     setAttribute: vi.fn(),
     setStatus: vi.fn(),
@@ -32,6 +34,14 @@ vi.mock("@opentelemetry/api", () => ({
       startActiveSpan: telemetryMocks.startActiveSpan,
     })),
   },
+  metrics: {
+    getMeter: vi.fn(() => ({
+      createHistogram: vi.fn(() => ({
+        record: telemetryMocks.metricHistogramRecord,
+      })),
+      createCounter: vi.fn(() => ({ add: telemetryMocks.metricCounterAdd })),
+    })),
+  },
 }));
 
 const auth0Mock = vi.mocked(auth0);
@@ -48,6 +58,8 @@ describe("server-only Quarkus transport", () => {
     telemetryMocks.span.setAttribute.mockReset();
     telemetryMocks.span.setStatus.mockReset();
     telemetryMocks.span.end.mockReset();
+    telemetryMocks.metricHistogramRecord.mockReset();
+    telemetryMocks.metricCounterAdd.mockReset();
     telemetryMocks.startActiveSpan.mockImplementation(
       (_name, _options, callback) => callback(telemetryMocks.span),
     );
@@ -105,6 +117,36 @@ describe("server-only Quarkus transport", () => {
       200,
     );
     expect(telemetryMocks.span.end).toHaveBeenCalledOnce();
+    expect(telemetryMocks.metricHistogramRecord).toHaveBeenCalledWith(
+      expect.any(Number),
+      {
+        "http.request.method": "PATCH",
+        "squadra.request.outcome": "success",
+      },
+    );
+    expect(telemetryMocks.metricCounterAdd).toHaveBeenCalledWith(1, {
+      "http.request.method": "PATCH",
+      "squadra.request.outcome": "success",
+    });
+  });
+
+  it("records HTTP failures without high-cardinality URL attributes", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 403 }));
+
+    await quarkusFetch(
+      "/api/v1/championships/11111111-1111-4111-8111-111111111111",
+    );
+
+    expect(telemetryMocks.metricHistogramRecord).toHaveBeenCalledWith(
+      expect.any(Number),
+      {
+        "http.request.method": "GET",
+        "squadra.request.outcome": "http_error",
+      },
+    );
+    expect(
+      JSON.stringify(telemetryMocks.metricHistogramRecord.mock.calls),
+    ).not.toContain("11111111-1111-4111-8111-111111111111");
   });
 
   it("requires a valid Auth0 session before an authenticated upstream request", async () => {
@@ -144,6 +186,10 @@ describe("server-only Quarkus transport", () => {
 
     expect(telemetryMocks.span.setStatus).toHaveBeenCalledWith({ code: 2 });
     expect(telemetryMocks.span.end).toHaveBeenCalledOnce();
+    expect(telemetryMocks.metricCounterAdd).toHaveBeenCalledWith(1, {
+      "http.request.method": "GET",
+      "squadra.request.outcome": "unavailable",
+    });
     expect(telemetryMocks.span.setAttribute).not.toHaveBeenCalledWith(
       "exception.message",
       "sensitive upstream detail",

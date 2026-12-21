@@ -1763,6 +1763,24 @@ test("collector outage does not block championship, category and team writes and
   await expect(
     page.getByRole("link", { name: `Ver detalhes: ${name} Edited` }),
   ).toBeVisible();
+  await expect
+    .poll(
+      () => {
+        const output = controlDisposableService(
+          "logs",
+          "--no-color",
+          "--tail=10000",
+          "otel-collector",
+        );
+        return (
+          output.includes("squadra.upstream.requests") &&
+          output.includes("http.server.requests") &&
+          output.includes("jvm.memory.used")
+        );
+      },
+      { timeout: 20_000, intervals: [500, 1_000, 2_000] },
+    )
+    .toBe(true);
   const collectorOutput = controlDisposableService(
     "logs",
     "--no-color",
