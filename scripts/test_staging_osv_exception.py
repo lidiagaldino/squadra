@@ -1,142 +1,213 @@
+import contextlib
+import io
+import json
 import unittest
 from datetime import date
+from unittest.mock import patch
 
 from scripts.check_staging_osv_exception import (
-    ADVISORY,
-    PACKAGE,
-    VERSION,
+    EXCEPTION_PATH,
     PolicyError,
+    approved_exceptions,
     evaluate,
+    main,
 )
 
 
 class StagingExceptionPolicyTest(unittest.TestCase):
     def setUp(self):
-        self.config = {
-            "environment": "staging",
-            "advisory": ADVISORY,
-            "package": PACKAGE,
-            "version": VERSION,
-            "review_by": "2027-03-31",
-            "trivy_aliases": ["CVE-2026-118259"],
-        }
-        self.allowed = {
+        self.config = json.loads(EXCEPTION_PATH.read_text(encoding="utf-8"))
+        entries = {entry["advisory"]: entry for entry in self.config["exceptions"]}
+        self.otel = entries["GHSA-ccrj-gw8r-854m"]
+        self.hibernate = entries["GHSA-frpp-8pwq-hjrx"]
+        self.otel_osv = {
             "scanner": "osv",
             "id": "GHSA-ccrj-gw8r-854m",
             "ids": "CVE-2026-118259,GHSA-ccrj-gw8r-854m",
-            "name": PACKAGE,
-            "version": VERSION,
+            "name": self.otel["package"],
+            "version": self.otel["version"],
         }
-
-    def test_exact_advisory_and_dependency_are_allowed_only_for_staging(self):
-        self.assertEqual(
-            [],
-            evaluate(
-                [self.allowed],
-                allow_staging_exception=True,
-                exception_config=self.config,
-                today=date(2027, 3, 30),
-            ),
-        )
-
-    def test_other_vulnerability_is_never_allowed(self):
-        other = {**self.allowed, "id": "GHSA-other", "ids": "GHSA-other"}
-        self.assertEqual(
-            [other],
-            evaluate(
-                [self.allowed, other],
-                allow_staging_exception=True,
-                exception_config=self.config,
-                today=date(2027, 3, 30),
-            ),
-        )
-
-    def test_other_package_or_version_is_not_allowed(self):
-        for finding in (
-            {**self.allowed, "name": "org.example:opentelemetry-api"},
-            {**self.allowed, "version": "1.67.0"},
-            {
-                "scanner": "container",
-                "id": ADVISORY,
-                "ids": ADVISORY,
-                "name": "opentelemetry-api",
-                "version": VERSION,
-                "purl": "",
-            },
-        ):
-            with self.subTest(finding=finding):
-                self.assertEqual(
-                    [finding],
-                    evaluate(
-                        [finding],
-                        allow_staging_exception=True,
-                        exception_config=self.config,
-                        today=date(2027, 3, 30),
-                    ),
-                )
-
-    def test_exact_trivy_alias_matches_the_osv_advisory_for_the_exact_dependency(self):
-        cve = {
+        self.hibernate_osv = {
+            "scanner": "osv",
+            "id": "GHSA-frpp-8pwq-hjrx",
+            "ids": "CVE-2025-14969,GHSA-frpp-8pwq-hjrx",
+            "name": self.hibernate["package"],
+            "version": self.hibernate["version"],
+        }
+        self.otel_trivy = {
             "scanner": "container",
             "id": "CVE-2026-118259",
             "ids": "CVE-2026-118259",
-            "name": "io.opentelemetry:opentelemetry-api",
-            "version": VERSION,
-            "purl": "pkg:maven/io.opentelemetry/opentelemetry-api@1.62.0",
+            "name": self.otel["package"],
+            "version": self.otel["version"],
+            "purl": self.otel["purl"],
         }
+        self.hibernate_trivy = {
+            "scanner": "container",
+            "id": "CVE-2025-14969",
+            "ids": "CVE-2025-14969",
+            "name": self.hibernate["package"],
+            "version": self.hibernate["version"],
+            "purl": self.hibernate["purl"],
+        }
+
+    def test_exact_osv_advisories_and_trivy_aliases_are_staging_only(self):
+        findings = [
+            self.otel_osv,
+            self.hibernate_osv,
+            self.otel_trivy,
+            self.hibernate_trivy,
+        ]
         self.assertEqual(
             [],
             evaluate(
-                [cve],
+                findings,
                 allow_staging_exception=True,
                 exception_config=self.config,
-                today=date(2027, 3, 30),
-            ),
-        )
-        unrelated = {**cve, "id": "CVE-2026-118260", "ids": "CVE-2026-118260"}
-        self.assertEqual(
-            [unrelated],
-            evaluate(
-                [unrelated],
-                allow_staging_exception=True,
-                exception_config=self.config,
-                today=date(2027, 3, 30),
+                today=date(2027, 3, 10),
             ),
         )
 
-    def test_expired_or_broadened_exception_fails_closed(self):
-        with self.assertRaises(PolicyError):
+    def test_unknown_vulnerability_is_not_accepted_with_approved_findings(self):
+        unknown = {
+            **self.hibernate_trivy,
+            "id": "CVE-2099-99999",
+            "ids": "CVE-2099-99999",
+        }
+        self.assertEqual(
+            [unknown],
             evaluate(
-                [self.allowed],
+                [self.otel_trivy, self.hibernate_trivy, unknown],
+                allow_staging_exception=True,
+                exception_config=self.config,
+                today=date(2027, 3, 10),
+            ),
+        )
+
+    def test_package_version_and_purl_must_match_each_exception(self):
+        for finding in (self.otel_trivy, self.hibernate_trivy):
+            for mutation in (
+                {"version": "99.0.0"},
+                {"purl": "pkg:maven/other/unrelated@1.0.0"},
+                {"ids": "CVE-2099-99999", "id": "CVE-2099-99999"},
+            ):
+                changed = {**finding, **mutation}
+                with self.subTest(finding=finding["name"], mutation=mutation):
+                    self.assertEqual(
+                        [changed],
+                        evaluate(
+                            [changed],
+                            allow_staging_exception=True,
+                            exception_config=self.config,
+                            today=date(2027, 3, 10),
+                        ),
+                    )
+
+        wrong_package = {**self.hibernate_osv, "name": "org.other:hibernate-reactive-core"}
+        wrong_osv_version = {**self.otel_osv, "version": "1.67.0"}
+        self.assertEqual(
+            [wrong_package, wrong_osv_version],
+            evaluate(
+                [wrong_package, wrong_osv_version],
+                allow_staging_exception=True,
+                exception_config=self.config,
+                today=date(2027, 3, 10),
+            ),
+        )
+
+    def test_trivy_cve_aliases_map_only_to_their_exact_advisory_dependency(self):
+        self.assertEqual(
+            [],
+            evaluate(
+                [self.hibernate_trivy],
+                allow_staging_exception=True,
+                exception_config=self.config,
+                today=date(2027, 3, 10),
+            ),
+        )
+        wrong_package = {**self.hibernate_trivy, "purl": self.otel["purl"]}
+        self.assertEqual(
+            [wrong_package],
+            evaluate(
+                [wrong_package],
+                allow_staging_exception=True,
+                exception_config=self.config,
+                today=date(2027, 3, 10),
+            ),
+        )
+
+    def test_hibernate_review_deadline_is_earlier_and_expires_independently(self):
+        self.assertEqual(
+            [],
+            evaluate(
+                [self.hibernate_trivy],
+                allow_staging_exception=True,
+                exception_config=self.config,
+                today=date(2027, 3, 11),
+            ),
+        )
+        self.assertEqual(
+            [self.hibernate_trivy],
+            evaluate(
+                [self.hibernate_trivy],
+                allow_staging_exception=True,
+                exception_config=self.config,
+                today=date(2027, 3, 12),
+            ),
+        )
+        self.assertEqual(
+            [],
+            evaluate(
+                [self.otel_trivy],
+                allow_staging_exception=True,
+                exception_config=self.config,
+                today=date(2027, 3, 12),
+            ),
+        )
+        self.assertEqual(
+            [self.otel_trivy],
+            evaluate(
+                [self.otel_trivy],
                 allow_staging_exception=True,
                 exception_config=self.config,
                 today=date(2027, 4, 1),
-            )
-        with self.assertRaises(PolicyError):
-            evaluate(
-                [self.allowed],
-                allow_staging_exception=True,
-                exception_config={**self.config, "environment": "production"},
-                today=date(2027, 3, 30),
-            )
-        with self.assertRaises(PolicyError):
-            evaluate(
-                [self.allowed],
-                allow_staging_exception=True,
-                exception_config={**self.config, "trivy_aliases": ["CVE-2026-118260"]},
-                today=date(2027, 3, 30),
-            )
-
-    def test_normal_ci_does_not_apply_the_staging_exception(self):
-        self.assertEqual(
-            [self.allowed],
-            evaluate(
-                [self.allowed],
-                allow_staging_exception=False,
-                exception_config=self.config,
-                today=date(2027, 3, 30),
             ),
         )
+
+    def test_exception_configuration_cannot_be_broadened_or_extended(self):
+        mutations = (
+            lambda config: config["exceptions"][1]["trivy_aliases"].append("CVE-2099-1"),
+            lambda config: config["exceptions"][1].update(version="3.4.x"),
+            lambda config: config["exceptions"][1].update(review_by="2027-03-12"),
+            lambda config: config["exceptions"].append(config["exceptions"][1].copy()),
+            lambda config: config.update(scope="all environments"),
+            lambda config: config["controls"].pop(),
+        )
+        for mutate in mutations:
+            config = json.loads(json.dumps(self.config))
+            mutate(config)
+            with self.subTest(config=config):
+                with self.assertRaises(PolicyError):
+                    approved_exceptions(config)
+
+    def test_production_and_normal_ci_do_not_apply_staging_exceptions(self):
+        self.assertEqual(
+            [self.hibernate_trivy],
+            evaluate(
+                [self.hibernate_trivy],
+                allow_staging_exception=False,
+                exception_config=self.config,
+                today=date(2027, 3, 10),
+            ),
+        )
+        stderr = io.StringIO()
+        with patch(
+            "sys.argv",
+            ["check_staging_osv_exception.py", "--environment", "production", "--allow-approved-staging-exceptions"],
+        ):
+            with contextlib.redirect_stderr(stderr):
+                self.assertEqual(1, main())
+        self.assertIn("restricted to staging", stderr.getvalue())
 
 
 if __name__ == "__main__":

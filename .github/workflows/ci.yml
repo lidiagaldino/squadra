@@ -5,8 +5,8 @@ on:
   pull_request:
   workflow_call:
     inputs:
-      allow_staging_otel_exception:
-        description: Permit only the reviewed OpenTelemetry advisory for restricted staging.
+      allow_approved_staging_exceptions:
+        description: Permit only exact, unexpired reviewed advisories for synthetic restricted staging.
         required: false
         type: boolean
         default: false
@@ -31,7 +31,7 @@ jobs:
     permissions:
       contents: read
     env:
-      ALLOW_STAGING_OTEL_EXCEPTION: ${{ inputs.allow_staging_otel_exception }}
+      ALLOW_APPROVED_STAGING_EXCEPTIONS: ${{ inputs.allow_approved_staging_exceptions }}
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - name: Check out repository
@@ -72,9 +72,9 @@ jobs:
             aquasec/trivy:0.77.0 image --input /reports/api-image.tar \
             --format cyclonedx --output /reports/api-sbom.cdx.json
           python3 -m json.tool "$RUNNER_TEMP/api-trivy.json" >/dev/null
-          if [ "$ALLOW_STAGING_OTEL_EXCEPTION" = "true" ]; then
+          if [ "$ALLOW_APPROVED_STAGING_EXCEPTIONS" = "true" ]; then
             policy_environment=staging
-            exception_flag=--allow-staging-exception
+            exception_flag=--allow-approved-staging-exceptions
           else
             policy_environment=ci
             exception_flag=
@@ -112,7 +112,7 @@ jobs:
       contents: read
     env:
       NEXT_TELEMETRY_DISABLED: '1'
-      ALLOW_STAGING_OTEL_EXCEPTION: ${{ inputs.allow_staging_otel_exception }}
+      ALLOW_APPROVED_STAGING_EXCEPTIONS: ${{ inputs.allow_approved_staging_exceptions }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -171,9 +171,9 @@ jobs:
             aquasec/trivy:0.77.0 image --input /reports/web-image.tar \
             --format cyclonedx --output /reports/web-sbom.cdx.json
           python3 -m json.tool "$RUNNER_TEMP/web-trivy.json" >/dev/null
-          if [ "$ALLOW_STAGING_OTEL_EXCEPTION" = "true" ]; then
+          if [ "$ALLOW_APPROVED_STAGING_EXCEPTIONS" = "true" ]; then
             policy_environment=staging
-            exception_flag=--allow-staging-exception
+            exception_flag=--allow-approved-staging-exceptions
           else
             policy_environment=ci
             exception_flag=
@@ -268,7 +268,7 @@ jobs:
     permissions:
       contents: read
     env:
-      ALLOW_STAGING_OTEL_EXCEPTION: ${{ inputs.allow_staging_otel_exception }}
+      ALLOW_APPROVED_STAGING_EXCEPTIONS: ${{ inputs.allow_approved_staging_exceptions }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -287,9 +287,9 @@ jobs:
             --format=json --output-file=/reports/osv.json /src
           scanner_status=$?
           set -e
-          if [ "$ALLOW_STAGING_OTEL_EXCEPTION" = "true" ]; then
+          if [ "$ALLOW_APPROVED_STAGING_EXCEPTIONS" = "true" ]; then
             policy_environment=staging
-            exception_flag=--allow-staging-exception
+            exception_flag=--allow-approved-staging-exceptions
           else
             policy_environment=ci
             exception_flag=

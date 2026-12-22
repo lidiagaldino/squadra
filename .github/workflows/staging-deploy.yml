@@ -37,7 +37,7 @@ jobs:
     needs: preflight
     uses: ./.github/workflows/ci.yml
     with:
-      allow_staging_otel_exception: true
+      allow_approved_staging_exceptions: true
       prepare_staging_images: true
 
   deploy:
@@ -355,7 +355,8 @@ jobs:
             echo "api_image=${API_DIGEST_IMAGE:-not-published}"
             echo "web_image=${WEB_DIGEST_IMAGE:-not-published}"
             echo "region=${REGION}"
-            echo "otel_advisory_exception=GHSA-ccrj-gw8r-854m for io.opentelemetry:opentelemetry-api:1.62.0; staging only; review by 2027-03-31"
+            echo "otel_advisory_exception=GHSA-ccrj-gw8r-854m for io.opentelemetry:opentelemetry-api:1.62.0; staging synthetic only; review by 2027-03-31"
+            echo "hibernate_reactive_advisory_exception=GHSA-frpp-8pwq-hjrx for org.hibernate.reactive:hibernate-reactive-core:3.4.10.Final; staging synthetic only; review by 2027-03-11"
           } > "$RUNNER_TEMP/staging-deployment-evidence.txt"
 
       - name: Upload deployment evidence

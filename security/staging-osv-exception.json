@@ -1,12 +1,5 @@
 {
   "environment": "staging",
-  "advisory": "GHSA-ccrj-gw8r-854m",
-  "package": "io.opentelemetry:opentelemetry-api",
-  "version": "1.62.0",
-  "trivy_aliases": [
-    "CVE-2026-118259"
-  ],
-  "review_by": "2027-03-31",
   "scope": "owner-approved restricted Cloud Run staging with synthetic data only; production is denied",
   "controls": [
     "Quarkus 3.40.2.1 BOM versions remain unchanged",
@@ -14,6 +7,31 @@
     "Only the dedicated frontend runtime service account can invoke the API",
     "The Auth0 staging tenant disables self-registration and contains only owner-approved synthetic identities",
     "Staging API and web deployments remain capped at two instances each, use synthetic data, and do not enable external telemetry export",
+    "The API reactive database pool remains capped at five connections per instance (maximum two API instances)",
+    "Before deployment, verify monitoring for database pool saturation, request errors, and service availability",
+    "Before deployment, verify and document database-pool recovery and Cloud Run revision rollback procedures",
     "No production release or real-data pilot is authorized"
+  ],
+  "exceptions": [
+    {
+      "advisory": "GHSA-ccrj-gw8r-854m",
+      "package": "io.opentelemetry:opentelemetry-api",
+      "version": "1.62.0",
+      "purl": "pkg:maven/io.opentelemetry/opentelemetry-api@1.62.0",
+      "trivy_aliases": [
+        "CVE-2026-118259"
+      ],
+      "review_by": "2027-03-31"
+    },
+    {
+      "advisory": "GHSA-frpp-8pwq-hjrx",
+      "package": "org.hibernate.reactive:hibernate-reactive-core",
+      "version": "3.4.10.Final",
+      "purl": "pkg:maven/org.hibernate.reactive/hibernate-reactive-core@3.4.10.Final",
+      "trivy_aliases": [
+        "CVE-2025-14969"
+      ],
+      "review_by": "2027-03-11"
+    }
   ]
 }

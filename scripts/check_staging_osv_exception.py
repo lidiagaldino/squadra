@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the single staging-only OpenTelemetry advisory exception to scan JSON."""
+"""Apply exact, expiring advisory exceptions to restricted staging scan reports."""
 
 from __future__ import annotations
 
@@ -11,10 +11,36 @@ from pathlib import Path
 from typing import Any
 
 EXCEPTION_PATH = Path("security/staging-osv-exception.json")
-ADVISORY = "GHSA-ccrj-gw8r-854m"
-PACKAGE = "io.opentelemetry:opentelemetry-api"
-VERSION = "1.62.0"
-TRIVY_ALIASES = {"CVE-2026-118259"}
+EXCEPTION_SCOPE = (
+    "owner-approved restricted Cloud Run staging with synthetic data only; production is denied"
+)
+REQUIRED_CONTROLS = {
+    "Quarkus 3.40.2.1 BOM versions remain unchanged",
+    "Cloud Run API ingress is routable, but Cloud Run IAM authentication is required and no public invoker binding is permitted",
+    "Only the dedicated frontend runtime service account can invoke the API",
+    "The Auth0 staging tenant disables self-registration and contains only owner-approved synthetic identities",
+    "Staging API and web deployments remain capped at two instances each, use synthetic data, and do not enable external telemetry export",
+    "The API reactive database pool remains capped at five connections per instance (maximum two API instances)",
+    "Before deployment, verify monitoring for database pool saturation, request errors, and service availability",
+    "Before deployment, verify and document database-pool recovery and Cloud Run revision rollback procedures",
+    "No production release or real-data pilot is authorized",
+}
+APPROVED_EXCEPTIONS = {
+    "GHSA-ccrj-gw8r-854m": {
+        "package": "io.opentelemetry:opentelemetry-api",
+        "version": "1.62.0",
+        "purl": "pkg:maven/io.opentelemetry/opentelemetry-api@1.62.0",
+        "trivy_aliases": {"CVE-2026-118259"},
+        "latest_review_by": date(2027, 3, 31),
+    },
+    "GHSA-frpp-8pwq-hjrx": {
+        "package": "org.hibernate.reactive:hibernate-reactive-core",
+        "version": "3.4.10.Final",
+        "purl": "pkg:maven/org.hibernate.reactive/hibernate-reactive-core@3.4.10.Final",
+        "trivy_aliases": {"CVE-2025-14969"},
+        "latest_review_by": date(2027, 3, 11),
+    },
+}
 
 
 class PolicyError(ValueError):
@@ -28,23 +54,55 @@ def load_json(path: Path) -> dict[str, Any]:
     return value
 
 
-def exception_is_current(config: dict[str, Any], today: date) -> bool:
-    expected = {
-        "environment": "staging",
-        "advisory": ADVISORY,
-        "package": PACKAGE,
-        "version": VERSION,
-    }
-    if any(config.get(key) != value for key, value in expected.items()):
-        raise PolicyError("Staging exception does not match its approved scope")
-    try:
-        review_by = date.fromisoformat(str(config["review_by"]))
-    except (KeyError, ValueError) as error:
-        raise PolicyError("Staging exception review date is invalid") from error
-    aliases = config.get("trivy_aliases")
-    if not isinstance(aliases, list) or set(aliases) != TRIVY_ALIASES:
-        raise PolicyError("Staging exception container alias mapping is invalid")
-    return today <= review_by
+def approved_exceptions(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    if config.get("environment") != "staging" or config.get("scope") != EXCEPTION_SCOPE:
+        raise PolicyError("Vulnerability exceptions are restricted to synthetic staging")
+    controls = config.get("controls")
+    if (
+        not isinstance(controls, list)
+        or len(controls) != len(REQUIRED_CONTROLS)
+        or not all(isinstance(control, str) for control in controls)
+    ):
+        raise PolicyError("Staging compensating controls are incomplete or duplicated")
+    if set(controls) != REQUIRED_CONTROLS:
+        raise PolicyError("Staging compensating controls do not match the approved scope")
+
+    entries = config.get("exceptions")
+    if not isinstance(entries, list) or len(entries) != len(APPROVED_EXCEPTIONS):
+        raise PolicyError("Staging exception list does not match approved advisories")
+
+    parsed: dict[str, dict[str, Any]] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise PolicyError("Staging exception entry is invalid")
+        advisory = entry.get("advisory")
+        if not isinstance(advisory, str):
+            raise PolicyError("Staging exception advisory identifier is invalid")
+        expected = APPROVED_EXCEPTIONS.get(advisory)
+        if expected is None or advisory in parsed:
+            raise PolicyError("Staging exception list contains an unknown or duplicate advisory")
+        if any(entry.get(key) != expected[key] for key in ("package", "version", "purl")):
+            raise PolicyError("Staging exception package, PURL, or version was broadened")
+        aliases = entry.get("trivy_aliases")
+        if (
+            not isinstance(aliases, list)
+            or len(aliases) != len(expected["trivy_aliases"])
+            or not all(isinstance(alias, str) for alias in aliases)
+        ):
+            raise PolicyError("Staging exception container aliases are invalid")
+        if set(aliases) != expected["trivy_aliases"]:
+            raise PolicyError("Staging exception container aliases were broadened")
+        try:
+            review_by = date.fromisoformat(str(entry["review_by"]))
+        except (KeyError, ValueError) as error:
+            raise PolicyError("Staging exception review date is invalid") from error
+        if review_by > expected["latest_review_by"]:
+            raise PolicyError("Staging exception review date exceeds owner approval")
+        parsed[advisory] = {**expected, "advisory": advisory, "review_by": review_by}
+
+    if set(parsed) != set(APPROVED_EXCEPTIONS):
+        raise PolicyError("Staging exception list omitted an approved advisory")
+    return parsed
 
 
 def osv_findings(report: dict[str, Any]) -> list[dict[str, str]]:
@@ -92,24 +150,23 @@ def trivy_findings(report: dict[str, Any]) -> list[dict[str, str]]:
     return findings
 
 
-def is_exact_exception(
-    finding: dict[str, str], *, advisory_aliases: set[str] | None = None
-) -> bool:
-    identifiers = set(finding.get("ids", "").split(","))
-    if finding.get("version") != VERSION:
+def matches_exception(finding: dict[str, str], exception: dict[str, Any]) -> bool:
+    identifiers = set(filter(None, finding.get("ids", "").split(",")))
+    if finding.get("version") != exception["version"]:
         return False
-
     if finding.get("scanner") == "osv":
-        return finding.get("name", "") == PACKAGE and ADVISORY in identifiers
-
+        return (
+            finding.get("name", "") == exception["package"]
+            and exception["advisory"] in identifiers
+        )
+    if finding.get("scanner") != "container":
+        return False
     purl = finding.get("purl", "")
     normalized_purl = purl.split("?", maxsplit=1)[0].split("#", maxsplit=1)[0]
-    exact_container_dependency = (
-        normalized_purl == "pkg:maven/io.opentelemetry/opentelemetry-api@1.62.0"
+    return (
+        normalized_purl == exception["purl"]
+        and bool(identifiers & ({exception["advisory"]} | exception["trivy_aliases"]))
     )
-    if not exact_container_dependency:
-        return False
-    return ADVISORY in identifiers or bool(identifiers & (advisory_aliases or set()))
 
 
 def evaluate(
@@ -119,29 +176,18 @@ def evaluate(
     exception_config: dict[str, Any],
     today: date,
 ) -> list[dict[str, str]]:
-    if not findings:
-        return []
     if not allow_staging_exception:
         return findings
-    if not exception_is_current(exception_config, today):
-        raise PolicyError("Staging exception review deadline has expired")
-    trivy_aliases = set(exception_config["trivy_aliases"])
-    advisory_aliases = {
-        identifier
-        for finding in findings
-        if finding.get("scanner") == "osv" and is_exact_exception(finding)
-        for identifier in finding.get("ids", "").split(",")
-    }
-    unexpected = [
-        finding
-        for finding in findings
-        if not is_exact_exception(
-            finding, advisory_aliases=advisory_aliases | trivy_aliases
+    exceptions = approved_exceptions(exception_config)
+    unexpected: list[dict[str, str]] = []
+    for finding in findings:
+        matching = next(
+            (entry for entry in exceptions.values() if matches_exception(finding, entry)),
+            None,
         )
-    ]
-    if unexpected:
-        return unexpected
-    return []
+        if matching is None or today > matching["review_by"]:
+            unexpected.append(finding)
+    return unexpected
 
 
 def parse_args() -> argparse.Namespace:
@@ -149,7 +195,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--osv-json", type=Path)
     parser.add_argument("--trivy-json", type=Path, action="append", default=[])
     parser.add_argument("--environment", required=True)
-    parser.add_argument("--allow-staging-exception", action="store_true")
+    parser.add_argument("--allow-approved-staging-exceptions", action="store_true")
     parser.add_argument("--scanner-exit-code", type=int, default=0)
     return parser.parse_args()
 
@@ -157,8 +203,8 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     try:
-        if args.environment != "staging" and args.allow_staging_exception:
-            raise PolicyError("The advisory exception is restricted to staging")
+        if args.environment != "staging" and args.allow_approved_staging_exceptions:
+            raise PolicyError("Vulnerability exceptions are restricted to staging")
         if args.scanner_exit_code not in (0, 1):
             raise PolicyError("OSV Scanner failed before producing a usable result")
 
@@ -173,7 +219,7 @@ def main() -> int:
         exception_config = load_json(EXCEPTION_PATH)
         unexpected = evaluate(
             findings,
-            allow_staging_exception=args.allow_staging_exception,
+            allow_staging_exception=args.allow_approved_staging_exceptions,
             exception_config=exception_config,
             today=datetime.now(timezone.utc).date(),
         )
@@ -186,12 +232,16 @@ def main() -> int:
                 )
             return 1
         if findings:
-            print(
-                f"Staging-only exception accepted {ADVISORY} for {PACKAGE}@{VERSION}; "
-                f"review by {exception_config['review_by']}. OSV finding remains open."
+            exceptions = approved_exceptions(exception_config)
+            accepted = sorted(
+                f"{entry['advisory']} {entry['package']}@{entry['version']} until {entry['review_by']}"
+                for entry in exceptions.values()
+                if any(matches_exception(finding, entry) for finding in findings)
             )
+            print("Staging-only exact exceptions accepted: " + "; ".join(accepted))
+            print("Accepted vulnerability findings remain open; no remediation is implied.")
         else:
-            print("Security scan reports no vulnerabilities.")
+            print("Scanner reported 0 findings in the supplied reports.")
         return 0
     except (OSError, json.JSONDecodeError, PolicyError) as error:
         print(f"Security policy could not validate scan results: {error}", file=sys.stderr)
