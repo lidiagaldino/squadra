@@ -3,6 +3,18 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_call:
+    inputs:
+      allow_staging_otel_exception:
+        description: Permit only the reviewed OpenTelemetry advisory for restricted staging.
+        required: false
+        type: boolean
+        default: false
+      prepare_staging_images:
+        description: Upload tested OCI image archives for the manual staging workflow.
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,9 +25,14 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend / verify
+    name: Backend / verify and image scan
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    env:
+      ALLOW_STAGING_OTEL_EXCEPTION: ${{ inputs.allow_staging_otel_exception }}
+      NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,15 +47,72 @@ jobs:
           cache: maven
           cache-dependency-path: backend/pom.xml
 
-      - name: Verify backend
+      - name: Verify backend, architecture and coverage
         run: ./backend/mvnw --batch-mode --no-transfer-progress -f backend/pom.xml verify
 
+      - name: Build runtime API image
+        run: docker build --file backend/Dockerfile.runtime --tag "squadra-api:${GITHUB_SHA}" backend
+
+      - name: Save API image for scan and optional staging handoff
+        run: docker save --output "$RUNNER_TEMP/api-image.tar" "squadra-api:${GITHUB_SHA}"
+
+      - name: Scan API image and generate SBOM
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/docker-config
+        run: |
+          mkdir -p "$DOCKER_CONFIG" "$RUNNER_TEMP/trivy-cache"
+          docker run --rm \
+            -v "$RUNNER_TEMP:/reports" \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+            aquasec/trivy:0.77.0 image --input /reports/api-image.tar \
+            --format json --output /reports/api-trivy.json --exit-code 0
+          docker run --rm \
+            -v "$RUNNER_TEMP:/reports" \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+            aquasec/trivy:0.77.0 image --input /reports/api-image.tar \
+            --format cyclonedx --output /reports/api-sbom.cdx.json
+          python3 -m json.tool "$RUNNER_TEMP/api-trivy.json" >/dev/null
+          if [ "$ALLOW_STAGING_OTEL_EXCEPTION" = "true" ]; then
+            policy_environment=staging
+            exception_flag=--allow-staging-exception
+          else
+            policy_environment=ci
+            exception_flag=
+          fi
+          python3 scripts/check_staging_osv_exception.py \
+            --environment "$policy_environment" \
+            $exception_flag \
+            --trivy-json "$RUNNER_TEMP/api-trivy.json"
+
+      - name: Upload API security evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: api-security-evidence-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/api-trivy.json
+            ${{ runner.temp }}/api-sbom.cdx.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload API image for staging deployment
+        if: ${{ inputs.prepare_staging_images }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: api-image-${{ github.sha }}
+          path: ${{ runner.temp }}/api-image.tar
+          if-no-files-found: error
+          retention-days: 3
+
   frontend:
-    name: Frontend / quality
+    name: Frontend / quality and image scan
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
+    permissions:
+      contents: read
     env:
       NEXT_TELEMETRY_DISABLED: '1'
+      ALLOW_STAGING_OTEL_EXCEPTION: ${{ inputs.allow_staging_otel_exception }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,10 +151,64 @@ jobs:
         working-directory: frontend
         run: pnpm build
 
+      - name: Build runtime web image
+        run: docker build --file frontend/Dockerfile.runtime --tag "squadra-web:${GITHUB_SHA}" frontend
+
+      - name: Save web image for scan and optional staging handoff
+        run: docker save --output "$RUNNER_TEMP/web-image.tar" "squadra-web:${GITHUB_SHA}"
+
+      - name: Scan web image and generate SBOM
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy-cache"
+          docker run --rm \
+            -v "$RUNNER_TEMP:/reports" \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+            aquasec/trivy:0.77.0 image --input /reports/web-image.tar \
+            --format json --output /reports/web-trivy.json --exit-code 0
+          docker run --rm \
+            -v "$RUNNER_TEMP:/reports" \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+            aquasec/trivy:0.77.0 image --input /reports/web-image.tar \
+            --format cyclonedx --output /reports/web-sbom.cdx.json
+          python3 -m json.tool "$RUNNER_TEMP/web-trivy.json" >/dev/null
+          if [ "$ALLOW_STAGING_OTEL_EXCEPTION" = "true" ]; then
+            policy_environment=staging
+            exception_flag=--allow-staging-exception
+          else
+            policy_environment=ci
+            exception_flag=
+          fi
+          python3 scripts/check_staging_osv_exception.py \
+            --environment "$policy_environment" \
+            $exception_flag \
+            --trivy-json "$RUNNER_TEMP/web-trivy.json"
+
+      - name: Upload web security evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-security-evidence-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/web-trivy.json
+            ${{ runner.temp }}/web-sbom.cdx.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload web image for staging deployment
+        if: ${{ inputs.prepare_staging_images }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-image-${{ github.sha }}
+          path: ${{ runner.temp }}/web-image.tar
+          if-no-files-found: error
+          retention-days: 3
+
   end-to-end:
     name: Browser E2E / accessibility
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
     env:
       CI: 'true'
       NEXT_TELEMETRY_DISABLED: '1'
@@ -126,28 +254,71 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: playwright-report
-          path: frontend/playwright-report/
+          name: playwright-report-${{ github.sha }}
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
           if-no-files-found: ignore
           retention-days: 7
 
-  dependencies:
-    name: Dependency security
+  security:
+    name: Security / dependencies, secrets and workflows
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
+    env:
+      ALLOW_STAGING_OTEL_EXCEPTION: ${{ inputs.allow_staging_otel_exception }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Scan Maven and pnpm dependencies
-        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+      - name: Run OSV Scanner and evaluate the exact staging exception policy
+        run: |
+          set +e
+          docker run --rm \
+            -v "$PWD:/src:ro" \
+            -v "$RUNNER_TEMP:/reports" \
+            -w /src \
+            ghcr.io/google/osv-scanner:v2.7.1 scan source \
+            --config=./osv-scanner.toml --data-source=native --recursive \
+            --format=json --output-file=/reports/osv.json /src
+          scanner_status=$?
+          set -e
+          if [ "$ALLOW_STAGING_OTEL_EXCEPTION" = "true" ]; then
+            policy_environment=staging
+            exception_flag=--allow-staging-exception
+          else
+            policy_environment=ci
+            exception_flag=
+          fi
+          python3 scripts/check_staging_osv_exception.py \
+            --environment "$policy_environment" \
+            $exception_flag \
+            --scanner-exit-code "$scanner_status" \
+            --osv-json "$RUNNER_TEMP/osv.json"
+
+      - name: Upload dependency security evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          scan-args: |-
-            --config=./osv-scanner.toml
-            --data-source=native
-            -r
-            ./
+          name: dependency-security-evidence-${{ github.sha }}
+          path: ${{ runner.temp }}/osv.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Run staging exception policy unit tests
+        run: python3 -m unittest scripts.test_staging_osv_exception -v
+
+      - name: Scan repository for secrets
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo \
+            ghcr.io/gitleaks/gitleaks:v8.24.3 \
+            dir --redact --no-banner /repo
+
+      - name: Validate GitHub Actions workflows
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo \
+            rhysd/actionlint:1.7.7 -color

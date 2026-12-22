@@ -2,6 +2,8 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChampionshipApiError } from "@/lib/http/api-error";
 import { quarkusFetch } from "@/lib/server/quarkus-client";
+import * as bootstrapRoute from "./bootstrap/route";
+import { GET as getBootstrap } from "./bootstrap/route";
 import * as championshipsRoute from "./championships/route";
 import { GET as listChampionships } from "./championships/route";
 import * as invitationsRoute from "./me/invitations/route";
@@ -31,6 +33,47 @@ describe("allowlisted BFF Route Handlers", () => {
   it("exports only the explicit read methods required by browser pagination", () => {
     expect(Object.keys(championshipsRoute).sort()).toEqual(["GET", "dynamic"]);
     expect(Object.keys(invitationsRoute).sort()).toEqual(["GET", "dynamic"]);
+    expect(Object.keys(bootstrapRoute).sort()).toEqual(["GET", "dynamic"]);
+  });
+
+  it("probes backend readiness through the authenticated server transport", async () => {
+    quarkusFetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ service: "squadra-api", status: "UP" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const response = await getBootstrap(
+      request("/api/v1/bootstrap", {
+        Origin: "http://localhost:3000",
+        "Sec-Fetch-Site": "same-origin",
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    await expect(response.json()).resolves.toEqual({
+      service: "squadra-api",
+      status: "UP",
+    });
+    expect(quarkusFetchMock).toHaveBeenCalledWith(
+      "/api/v1/bootstrap",
+      expect.objectContaining({ authenticated: false }),
+    );
+  });
+
+  it("rejects cross-origin readiness probes without calling the backend", async () => {
+    const response = await getBootstrap(
+      request("/api/v1/bootstrap", {
+        Origin: "https://attacker.example",
+        "Sec-Fetch-Site": "cross-site",
+      }),
+    );
+
+    expect(response.status).toBe(403);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(quarkusFetchMock).not.toHaveBeenCalled();
   });
 
   it("preserves upstream status, Problem Details and ETag while dropping Set-Cookie", async () => {

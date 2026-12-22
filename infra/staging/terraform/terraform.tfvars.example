@@ -1,0 +1,12 @@
+project_id                = "<dedicated-staging-project-id>"
+github_repository         = "lidiagaldino/squadra"
+github_repository_id      = "<numeric-github-repository-id>"
+github_repository_owner_id = "<numeric-github-owner-id>"
+github_deploy_branch      = "main"
+github_deploy_environment = "staging"
+region                    = "southamerica-east1"
+
+# Set only after the owner approves the proposed alert and confirms a billing account.
+enable_budget_alerts       = false
+billing_account_id         = ""
+monthly_budget_alert_usd   = 5

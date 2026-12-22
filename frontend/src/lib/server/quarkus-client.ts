@@ -9,6 +9,7 @@ import {
 } from "@opentelemetry/api";
 import { ChampionshipApiError } from "@/lib/http/api-error";
 import { auth0 } from "@/lib/server/auth/auth0";
+import { getCloudRunIdentityToken } from "@/lib/server/cloud-run-identity";
 
 const allowedMethods = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 const forwardedRequestHeaders = new Set(["accept", "content-type", "if-match"]);
@@ -107,6 +108,20 @@ export async function quarkusFetch(
 
   const target = upstreamUrl(path);
   const headers = safeRequestHeaders(options.headers);
+
+  const cloudRunAudience = process.env.SQUADRA_API_IAM_AUDIENCE?.trim();
+  if (cloudRunAudience) {
+    if (cloudRunAudience !== baseUrl().origin) {
+      throw new ChampionshipApiError("unavailable");
+    }
+
+    try {
+      const identityToken = await getCloudRunIdentityToken(cloudRunAudience);
+      headers.set("X-Serverless-Authorization", `Bearer ${identityToken}`);
+    } catch {
+      throw new ChampionshipApiError("unavailable");
+    }
+  }
 
   if (options.authenticated !== false) {
     const session = await auth0.getSession().catch(() => null);

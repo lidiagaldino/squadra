@@ -38,7 +38,7 @@ describe("frontend server and browser boundaries", () => {
         /(?:@\/lib\/server|from\s+["'][^"']*\/server\/api["'])/u,
       );
       expect(source, path).not.toMatch(
-        /SQUADRA_API_URL|AUTH0_CLIENT_SECRET|AUTH0_SECRET/u,
+        /SQUADRA_API_URL|SQUADRA_API_IAM_AUDIENCE|AUTH0_CLIENT_SECRET|AUTH0_SECRET/u,
       );
       expect(source, path).not.toMatch(/fetch\s*\(\s*["'`]https?:\/\//u);
       expect(source, path).not.toMatch(/Authorization\s*:\s*["'`]Bearer\s/u);

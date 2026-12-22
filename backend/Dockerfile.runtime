@@ -1,0 +1,20 @@
+FROM eclipse-temurin:21-jre-alpine AS runtime
+
+WORKDIR /work
+
+RUN addgroup -S squadra \
+    && adduser -S -G squadra squadra
+
+COPY --chown=squadra:squadra target/quarkus-app/lib/ ./lib/
+COPY --chown=squadra:squadra target/quarkus-app/quarkus-run.jar ./
+COPY --chown=squadra:squadra target/quarkus-app/app/ ./app/
+COPY --chown=squadra:squadra target/quarkus-app/quarkus/ ./quarkus/
+
+ENV QUARKUS_HTTP_HOST=0.0.0.0
+ENV QUARKUS_HTTP_PORT=8080
+
+EXPOSE 8080
+
+USER squadra
+
+ENTRYPOINT ["java", "-jar", "quarkus-run.jar"]

@@ -158,6 +158,53 @@ describe("server-only Quarkus transport", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("keeps the Auth0 token and adds a short-lived Cloud Run ID token separately", async () => {
+    const audience = "https://squadra-api-iam.run.app";
+    const expiresAt = Math.floor(Date.now() / 1_000) + 3_600;
+    const identityPayload = Buffer.from(
+      JSON.stringify({ exp: expiresAt }),
+    ).toString("base64url");
+    const identityToken = `header.${identityPayload}.signature`;
+    vi.stubEnv("SQUADRA_API_URL", audience);
+    vi.stubEnv("SQUADRA_API_IAM_AUDIENCE", audience);
+    fetchMock.mockImplementation(async (input) => {
+      if (String(input).startsWith("http://metadata.google.internal/")) {
+        return new Response(identityToken, { status: 200 });
+      }
+      return new Response("{}", { status: 200 });
+    });
+
+    await quarkusFetch("/api/v1/me", {
+      headers: { "X-Serverless-Authorization": "Bearer browser-token" },
+    });
+
+    const [metadataRequest, metadataOptions] = fetchMock.mock.calls[0] ?? [];
+    expect(new URL(String(metadataRequest)).searchParams.get("audience")).toBe(
+      audience,
+    );
+    expect(new Headers(metadataOptions?.headers).get("Metadata-Flavor")).toBe(
+      "Google",
+    );
+    const [, upstreamOptions] = fetchMock.mock.calls[1] ?? [];
+    const upstreamHeaders = new Headers(upstreamOptions?.headers);
+    expect(upstreamHeaders.get("authorization")).toBe("Bearer server-token");
+    expect(upstreamHeaders.get("x-serverless-authorization")).toBe(
+      `Bearer ${identityToken}`,
+    );
+    expect(upstreamHeaders.get("x-serverless-authorization")).not.toBe(
+      "Bearer browser-token",
+    );
+  });
+
+  it("fails closed if the configured Cloud Run audience differs from the API origin", async () => {
+    vi.stubEnv("SQUADRA_API_IAM_AUDIENCE", "https://other-api.run.app");
+
+    await expect(quarkusFetch("/api/v1/me")).rejects.toMatchObject({
+      kind: "unavailable",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("allows only the configured API namespace and never accepts a browser host", async () => {
     await expect(
       quarkusFetch("https://attacker.example/api/v1/me"),
