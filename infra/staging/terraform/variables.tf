@@ -39,6 +39,11 @@ variable "github_deploy_branch" {
   description = "Only this branch can request the staging deployment identity."
   type        = string
   default     = "main"
+
+  validation {
+    condition     = var.github_deploy_branch == "main"
+    error_message = "The staging deploy identity is restricted to main."
+  }
 }
 
 variable "github_deploy_environment" {

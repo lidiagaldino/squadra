@@ -52,6 +52,7 @@ jobs:
       id-token: write
     env:
       PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
       REGION: ${{ vars.GCP_REGION }}
       AR_REPOSITORY: ${{ vars.GCP_ARTIFACT_REPOSITORY }}
       DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
@@ -94,7 +95,7 @@ jobs:
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$SOURCE_SHA" == "$GITHUB_SHA" ]]
           for value in \
-            "$PROJECT_ID" "$REGION" "$AR_REPOSITORY" "$DEPLOY_SERVICE_ACCOUNT" \
+            "$PROJECT_ID" "$PROJECT_NUMBER" "$REGION" "$AR_REPOSITORY" "$DEPLOY_SERVICE_ACCOUNT" \
             "$WEB_RUNTIME_SERVICE_ACCOUNT" "$API_RUNTIME_SERVICE_ACCOUNT" \
             "$MIGRATION_SERVICE_ACCOUNT" "$WIF_PROVIDER" "$AUTH0_DOMAIN" \
             "$AUTH0_CLIENT_ID" "$AUTH0_ISSUER" "$AUTH0_AUDIENCE" "$STAGING_WEB_BASE_URL" \
@@ -108,6 +109,13 @@ jobs:
               exit 1
             fi
           done
+          [[ "$PROJECT_NUMBER" =~ ^[0-9]{6,20}$ ]]
+          expected_web_url="https://squadra-web-staging-${PROJECT_NUMBER}.${REGION}.run.app"
+          api_dns_segment="squadra-api-staging-${PROJECT_NUMBER}"
+          web_dns_segment="squadra-web-staging-${PROJECT_NUMBER}"
+          [[ "${#api_dns_segment}" -le 63 ]]
+          [[ "${#web_dns_segment}" -le 63 ]]
+          [[ "$STAGING_WEB_BASE_URL" == "$expected_web_url" ]]
           [[ "$AUTH0_ISSUER" == "https://${AUTH0_DOMAIN}/" ]]
           [[ "$STAGING_SECURITY_PRECHECK_ATTESTED" == "true" ]]
           python3 - <<'PY'
@@ -188,6 +196,12 @@ jobs:
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      - name: Verify configured project number before deployment
+        run: |
+          set -euo pipefail
+          actual_project_number="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+          [[ "$actual_project_number" == "$PROJECT_NUMBER" ]]
 
       - name: Check existing API IAM policy before publishing or deploying
         run: |
@@ -273,7 +287,11 @@ jobs:
             --quiet
 
           api_url="$(gcloud run services describe squadra-api-staging --region "$REGION" --format='value(status.url)')"
-          test -n "$api_url"
+          expected_api_url="https://squadra-api-staging-${PROJECT_NUMBER}.${REGION}.run.app"
+          [[ "$api_url" == "$expected_api_url" ]] || {
+            echo "Cloud Run returned an unexpected API URL; stopping before frontend deployment." >&2
+            exit 1
+          }
           printf 'api_url=%s\n' "$api_url" >> "$GITHUB_OUTPUT"
 
       - name: Verify API has no public IAM invoker
@@ -304,7 +322,11 @@ jobs:
             --set-secrets="AUTH0_CLIENT_SECRET=auth0-client-secret:${AUTH0_CLIENT_SECRET_VERSION},AUTH0_SECRET=auth0-session-secret:${AUTH0_SESSION_SECRET_VERSION}" \
             --quiet
           web_url="$(gcloud run services describe squadra-web-staging --region "$REGION" --format='value(status.url)')"
-          test -n "$web_url"
+          expected_web_url="https://squadra-web-staging-${PROJECT_NUMBER}.${REGION}.run.app"
+          [[ "$web_url" == "$expected_web_url" && "$STAGING_WEB_BASE_URL" == "$web_url" ]] || {
+            echo "Cloud Run returned an unexpected web URL; stopping before smoke tests." >&2
+            exit 1
+          }
           printf 'web_url=%s\n' "$STAGING_WEB_BASE_URL" >> "$GITHUB_OUTPUT"
           printf 'cloud_run_url=%s\n' "$web_url" >> "$GITHUB_OUTPUT"
 
@@ -315,10 +337,10 @@ jobs:
         run: |
           set -euo pipefail
           api_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$API_URL/api/v1/bootstrap")"
-          case "$api_status" in
-            401|403) ;;
-            *) echo "Unauthenticated direct API request was not denied as expected." >&2; exit 1 ;;
-          esac
+          [[ "$api_status" == "403" ]] || {
+            echo "Cloud Run IAM did not reject the unauthenticated direct API request before Quarkus." >&2
+            exit 1
+          }
           web_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$WEB_URL/")"
           test "$web_status" = "200"
           bff_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
