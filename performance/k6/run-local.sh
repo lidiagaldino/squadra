@@ -37,6 +37,7 @@ esac
 
 base_url=${BASE_URL:-http://host.docker.internal:3011}
 docker run --rm \
+  --user "$(id -u):$(id -g)" \
   --add-host=host.docker.internal:host-gateway \
   --mount "type=bind,src=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd),dst=/scripts,readonly" \
   --mount "type=bind,src=$COOKIE_FILE,dst=/run/secrets/squadra-session-cookie,readonly" \

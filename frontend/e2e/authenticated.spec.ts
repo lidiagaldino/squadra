@@ -82,11 +82,22 @@ function controlDisposableService(...args: string[]) {
       "Service controls are available only in the disposable E2E environment.",
     );
   }
-  return execFileSync(
-    "docker",
-    ["compose", "--project-name", project, "-f", composeFile, ...args],
-    { encoding: "utf8", stdio: "pipe", maxBuffer: 4 * 1024 * 1024 },
-  );
+  const command = [
+    "compose",
+    "--project-name",
+    project,
+    "-f",
+    composeFile,
+    ...args,
+  ];
+  if (args[0] === "logs") {
+    return execFileSync("docker", command, {
+      encoding: "utf8",
+      maxBuffer: 8 * 1024 * 1024,
+    });
+  }
+  execFileSync("docker", command, { stdio: "inherit" });
+  return "";
 }
 
 type ExportedSpan = {
@@ -1769,7 +1780,7 @@ test("collector outage does not block championship, category and team writes and
         const output = controlDisposableService(
           "logs",
           "--no-color",
-          "--tail=10000",
+          "--tail=2000",
           "otel-collector",
         );
         return (
@@ -1808,7 +1819,7 @@ test("distributed traces correlate Next.js, Quarkus and PostgreSQL spans", async
     controlDisposableService(
       "logs",
       "--no-color",
-      "--tail=10000",
+      "--tail=2000",
       "otel-collector",
     ),
   );
@@ -1831,7 +1842,7 @@ test("distributed traces correlate Next.js, Quarkus and PostgreSQL spans", async
         const output = controlDisposableService(
           "logs",
           "--no-color",
-          "--tail=10000",
+          "--tail=2000",
           "otel-collector",
         );
         const newSpans = parseCollectorSpans(output).filter(
