@@ -83,7 +83,9 @@ class ChampionshipDetailsResourceUnitTest {
         assertInstanceOf(ChampionshipDetailsResponse.class, response.getEntity());
     assertEquals(championship.id(), body.id());
     assertEquals(MembershipRole.OWNER.name(), body.membershipRole());
-    assertEquals(List.of("READ_CHAMPIONSHIP", "EDIT_CHAMPIONSHIP"), body.effectivePermissions());
+    assertEquals(
+        List.of("READ_CHAMPIONSHIP", "EDIT_CHAMPIONSHIP", "MANAGE_CATEGORIES", "MANAGE_TEAMS"),
+        body.effectivePermissions());
     assertEquals(0, body.version());
   }
 

@@ -38,14 +38,16 @@ public record AccessAuditEvent(
     justification = normalizeJustification(justification, action.justificationRequired());
 
     if (action == AccessAuditAction.PERMISSION_GRANTED
-        && (permissionsBefore.contains(MembershipPermission.EDIT_CHAMPIONSHIP)
-            || !permissionsAfter.contains(MembershipPermission.EDIT_CHAMPIONSHIP))) {
-      throw new IllegalArgumentException("permission grant must add EDIT_CHAMPIONSHIP");
+        && (permissionsAfter.isEmpty()
+            || !permissionsAfter.containsAll(permissionsBefore)
+            || permissionsAfter.equals(permissionsBefore))) {
+      throw new IllegalArgumentException("permission grant must add a permission");
     }
     if (action == AccessAuditAction.PERMISSION_REVOKED
-        && (!permissionsBefore.contains(MembershipPermission.EDIT_CHAMPIONSHIP)
-            || permissionsAfter.contains(MembershipPermission.EDIT_CHAMPIONSHIP))) {
-      throw new IllegalArgumentException("permission revocation must remove EDIT_CHAMPIONSHIP");
+        && (permissionsBefore.isEmpty()
+            || !permissionsBefore.containsAll(permissionsAfter)
+            || permissionsAfter.equals(permissionsBefore))) {
+      throw new IllegalArgumentException("permission revocation must remove a permission");
     }
     if (action == AccessAuditAction.MEMBER_REMOVED && !permissionsAfter.isEmpty()) {
       throw new IllegalArgumentException("removed membership cannot retain permissions");

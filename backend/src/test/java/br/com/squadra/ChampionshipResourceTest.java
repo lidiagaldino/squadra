@@ -378,7 +378,9 @@ class ChampionshipResourceTest {
         .body("membershipRole", org.hamcrest.Matchers.equalTo("OWNER"))
         .body(
             "effectivePermissions",
-            org.hamcrest.Matchers.equalTo(List.of("READ_CHAMPIONSHIP", "EDIT_CHAMPIONSHIP")))
+            org.hamcrest.Matchers.equalTo(
+                List.of(
+                    "READ_CHAMPIONSHIP", "EDIT_CHAMPIONSHIP", "MANAGE_CATEGORIES", "MANAGE_TEAMS")))
         .body("version", org.hamcrest.Matchers.equalTo(0));
     assertEquals(
         1, count("SELECT count(*) FROM championships WHERE id = $1", Tuple.of(championshipId)));
@@ -511,21 +513,40 @@ class ChampionshipResourceTest {
                 .jsonPath()
                 .getString("id"));
 
-    patch(ownerToken, championshipId.toString(), "\"0\"", "{\"name\":\"After update\"}")
+    Response firstUpdate =
+        patch(ownerToken, championshipId.toString(), "\"0\"", "{\"name\":\"After update\"}")
+            .then()
+            .statusCode(200)
+            .header("ETag", "\"1\"")
+            .body("name", org.hamcrest.Matchers.equalTo("After update"))
+            .body("description", org.hamcrest.Matchers.equalTo("Keep me"))
+            .body("startDate", org.hamcrest.Matchers.equalTo("2026-04-03"))
+            .body("endDate", org.hamcrest.Matchers.equalTo("2026-04-03"))
+            .body("location", org.hamcrest.Matchers.equalTo("Field"))
+            .body("status", org.hamcrest.Matchers.equalTo("DRAFT"))
+            .body("isPublished", org.hamcrest.Matchers.equalTo(false))
+            .body("membershipRole", org.hamcrest.Matchers.equalTo("OWNER"))
+            .body("version", org.hamcrest.Matchers.equalTo(1))
+            .extract()
+            .response();
+
+    patch(
+            ownerToken,
+            championshipId.toString(),
+            firstUpdate.getHeader("ETag"),
+            "{\"description\":\"Second version\"}")
         .then()
         .statusCode(200)
-        .header("ETag", "\"1\"")
+        .header("ETag", "\"2\"")
         .body("name", org.hamcrest.Matchers.equalTo("After update"))
-        .body("description", org.hamcrest.Matchers.equalTo("Keep me"))
-        .body("startDate", org.hamcrest.Matchers.equalTo("2026-04-03"))
-        .body("endDate", org.hamcrest.Matchers.equalTo("2026-04-03"))
-        .body("location", org.hamcrest.Matchers.equalTo("Field"))
-        .body("status", org.hamcrest.Matchers.equalTo("DRAFT"))
-        .body("isPublished", org.hamcrest.Matchers.equalTo(false))
-        .body("membershipRole", org.hamcrest.Matchers.equalTo("OWNER"))
-        .body("version", org.hamcrest.Matchers.equalTo(1));
+        .body("description", org.hamcrest.Matchers.equalTo("Second version"))
+        .body("version", org.hamcrest.Matchers.equalTo(2));
 
-    patch(ownerToken, championshipId.toString(), "\"0\"", "{\"name\":\"Stale overwrite\"}")
+    patch(
+            ownerToken,
+            championshipId.toString(),
+            firstUpdate.getHeader("ETag"),
+            "{\"name\":\"Stale overwrite\"}")
         .then()
         .statusCode(412)
         .contentType("application/problem+json");
@@ -535,7 +556,8 @@ class ChampionshipResourceTest {
         .then()
         .statusCode(200)
         .body("name", org.hamcrest.Matchers.equalTo("After update"))
-        .body("version", org.hamcrest.Matchers.equalTo(1));
+        .body("description", org.hamcrest.Matchers.equalTo("Second version"))
+        .body("version", org.hamcrest.Matchers.equalTo(2));
   }
 
   @Test

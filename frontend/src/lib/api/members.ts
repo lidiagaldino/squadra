@@ -14,10 +14,16 @@ import type {
 } from "./member-types";
 
 const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-const permissionSet = new Set(["EDIT_CHAMPIONSHIP"]);
+const permissionSet = new Set([
+  "EDIT_CHAMPIONSHIP",
+  "MANAGE_CATEGORIES",
+  "MANAGE_TEAMS",
+]);
 const effectivePermissionSet = new Set([
   "READ_CHAMPIONSHIP",
   "EDIT_CHAMPIONSHIP",
+  "MANAGE_CATEGORIES",
+  "MANAGE_TEAMS",
 ]);
 const invitationStatusSet = new Set([
   "PENDING",
@@ -197,7 +203,12 @@ export async function replaceChampionshipMemberPermissions(
     !Number.isSafeInteger(expectedVersion) ||
     expectedVersion < 0 ||
     !Array.isArray(permissions) ||
-    permissions.some((permission) => permission !== "EDIT_CHAMPIONSHIP")
+    permissions.some(
+      (permission) =>
+        permission !== "EDIT_CHAMPIONSHIP" &&
+        permission !== "MANAGE_CATEGORIES" &&
+        permission !== "MANAGE_TEAMS",
+    )
   ) {
     throw new ChampionshipApiError("invalid");
   }

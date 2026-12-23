@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 class ChampionshipAccessTest {
 
   @Test
-  void ownerHasEffectiveReadAndEditAccessWithoutExplicitGrants() {
+  void ownerHasEffectiveAccessWithoutExplicitGrants() {
     var access = new ChampionshipAccess(MembershipRole.OWNER, Set.of());
 
     assertTrue(access.canReadChampionship());
@@ -23,7 +23,9 @@ class ChampionshipAccessTest {
     assertEquals(
         java.util.List.of(
             EffectiveChampionshipPermission.READ_CHAMPIONSHIP,
-            EffectiveChampionshipPermission.EDIT_CHAMPIONSHIP),
+            EffectiveChampionshipPermission.EDIT_CHAMPIONSHIP,
+            EffectiveChampionshipPermission.MANAGE_CATEGORIES,
+            EffectiveChampionshipPermission.MANAGE_TEAMS),
         access.effectivePermissions());
   }
 
@@ -46,6 +48,27 @@ class ChampionshipAccessTest {
 
     assertTrue(access.canEditChampionship());
     assertEquals(2, access.effectivePermissions().size());
+  }
+
+  @Test
+  void collaboratorCategoryAndTeamGrantsAreIndependent() {
+    var categoryAccess =
+        new ChampionshipAccess(
+            MembershipRole.COLLABORATOR, Set.of(MembershipPermission.MANAGE_CATEGORIES));
+    var teamAccess =
+        new ChampionshipAccess(
+            MembershipRole.COLLABORATOR, Set.of(MembershipPermission.MANAGE_TEAMS));
+
+    assertTrue(categoryAccess.canManageCategories());
+    assertFalse(categoryAccess.canManageTeams());
+    assertFalse(categoryAccess.canEditChampionship());
+    assertEquals(
+        java.util.List.of(
+            EffectiveChampionshipPermission.READ_CHAMPIONSHIP,
+            EffectiveChampionshipPermission.MANAGE_CATEGORIES),
+        categoryAccess.effectivePermissions());
+    assertTrue(teamAccess.canManageTeams());
+    assertFalse(teamAccess.canManageCategories());
   }
 
   @Test

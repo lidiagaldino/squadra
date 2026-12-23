@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { ChampionshipSectionNavigation } from "@/components/championships/championship-section-navigation";
 import { AuthenticatedShell } from "@/components/layout/authenticated-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -130,6 +131,11 @@ export default async function ChampionshipDetailsPage({ params }: PageProps) {
           <h1 className="break-words font-heading text-[26px] leading-8 font-bold tracking-[-0.25px] text-on-surface sm:text-3xl md:text-4xl md:leading-[42px]">
             {details.name}
           </h1>
+          <ChampionshipSectionNavigation
+            championshipId={details.id}
+            membershipRole={details.membershipRole}
+            active="details"
+          />
           {canEdit ? (
             <div className="flex flex-col gap-3 sm:flex-row">
               <Link

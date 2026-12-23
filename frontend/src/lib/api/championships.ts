@@ -19,6 +19,7 @@ export class ChampionshipApiError extends Error {
       | "stale-version"
       | "precondition-required"
       | "unavailable",
+    readonly code?: string,
   ) {
     super(kind);
   }
@@ -74,7 +75,9 @@ function isChampionshipDetails(value: unknown): value is ChampionshipDetails {
     details.effectivePermissions.every(
       (permission) =>
         permission === "READ_CHAMPIONSHIP" ||
-        permission === "EDIT_CHAMPIONSHIP",
+        permission === "EDIT_CHAMPIONSHIP" ||
+        permission === "MANAGE_CATEGORIES" ||
+        permission === "MANAGE_TEAMS",
     )
   );
 }
@@ -118,16 +121,20 @@ export async function authorizedFetch(
   }
 }
 
-export function mapResponseError(status: number): ChampionshipApiError {
-  if (status === 401) return new ChampionshipApiError("unauthenticated");
-  if (status === 403) return new ChampionshipApiError("forbidden");
-  if (status === 404) return new ChampionshipApiError("not-found");
+export function mapResponseError(
+  status: number,
+  code?: string,
+): ChampionshipApiError {
+  if (status === 401) return new ChampionshipApiError("unauthenticated", code);
+  if (status === 403) return new ChampionshipApiError("forbidden", code);
+  if (status === 404) return new ChampionshipApiError("not-found", code);
   if (status === 400 || status === 422)
-    return new ChampionshipApiError("invalid");
-  if (status === 409) return new ChampionshipApiError("conflict");
-  if (status === 412) return new ChampionshipApiError("stale-version");
-  if (status === 428) return new ChampionshipApiError("precondition-required");
-  return new ChampionshipApiError("unavailable");
+    return new ChampionshipApiError("invalid", code);
+  if (status === 409) return new ChampionshipApiError("conflict", code);
+  if (status === 412) return new ChampionshipApiError("stale-version", code);
+  if (status === 428)
+    return new ChampionshipApiError("precondition-required", code);
+  return new ChampionshipApiError("unavailable", code);
 }
 
 export async function fetchChampionshipPage(

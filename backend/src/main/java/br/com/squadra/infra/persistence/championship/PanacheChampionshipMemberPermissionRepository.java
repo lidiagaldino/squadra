@@ -61,13 +61,16 @@ public class PanacheChampionshipMemberPermissionRepository
                 .setParameter("userId", userId)
                 .executeUpdate())
         .chain(ignored -> {
-          if (permissions.isEmpty()) return Uni.createFrom().voidItem();
-          var entity = new ChampionshipMemberPermissionEntity();
-          entity.championshipId = championshipId;
-          entity.userId = userId;
-          entity.permissionCode = permissions.iterator().next().name();
-          return Panache.getSession()
-              .chain(session -> session.persist(entity).chain(session::flush));
+          Uni<Void> inserts = Uni.createFrom().voidItem();
+          for (MembershipPermission permission : permissions.stream().sorted().toList()) {
+            var entity = new ChampionshipMemberPermissionEntity();
+            entity.championshipId = championshipId;
+            entity.userId = userId;
+            entity.permissionCode = permission.name();
+            inserts =
+                inserts.chain(() -> Panache.getSession().chain(session -> session.persist(entity)));
+          }
+          return inserts.chain(() -> Panache.getSession().chain(session -> session.flush()));
         });
   }
 }

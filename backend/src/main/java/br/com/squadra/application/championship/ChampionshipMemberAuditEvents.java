@@ -5,6 +5,8 @@ import br.com.squadra.domain.access.AccessAuditEvent;
 import br.com.squadra.domain.access.AuditedTargetType;
 import br.com.squadra.domain.championship.MembershipPermission;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -12,7 +14,7 @@ final class ChampionshipMemberAuditEvents {
 
   private ChampionshipMemberAuditEvents() {}
 
-  static AccessAuditEvent permissionChanged(
+  static List<AccessAuditEvent> permissionChanged(
       UUID championshipId,
       UUID actorUserId,
       UUID targetUserId,
@@ -20,21 +22,40 @@ final class ChampionshipMemberAuditEvents {
       Set<MembershipPermission> after,
       String justification,
       Instant occurredAt) {
-    var action =
-        after.contains(MembershipPermission.EDIT_CHAMPIONSHIP)
-            ? AccessAuditAction.PERMISSION_GRANTED
-            : AccessAuditAction.PERMISSION_REVOKED;
-    return new AccessAuditEvent(
-        UUID.randomUUID(),
-        championshipId,
-        actorUserId,
-        action,
-        AuditedTargetType.MEMBERSHIP,
-        targetUserId,
-        before,
-        after,
-        justification,
-        occurredAt);
+    List<AccessAuditEvent> events = new ArrayList<>();
+    after.stream()
+        .filter(permission -> !before.contains(permission))
+        .sorted()
+        .forEach(permission ->
+            events.add(
+                new AccessAuditEvent(
+                    UUID.randomUUID(),
+                    championshipId,
+                    actorUserId,
+                    AccessAuditAction.PERMISSION_GRANTED,
+                    AuditedTargetType.MEMBERSHIP,
+                    targetUserId,
+                    Set.of(),
+                    Set.of(permission),
+                    justification,
+                    occurredAt)));
+    before.stream()
+        .filter(permission -> !after.contains(permission))
+        .sorted()
+        .forEach(permission ->
+            events.add(
+                new AccessAuditEvent(
+                    UUID.randomUUID(),
+                    championshipId,
+                    actorUserId,
+                    AccessAuditAction.PERMISSION_REVOKED,
+                    AuditedTargetType.MEMBERSHIP,
+                    targetUserId,
+                    Set.of(permission),
+                    Set.of(),
+                    justification,
+                    occurredAt)));
+    return List.copyOf(events);
   }
 
   static AccessAuditEvent memberRemoved(

@@ -112,16 +112,20 @@ class ChampionshipMemberResourceTest {
             "SELECT justification FROM access_audit_events WHERE championship_id=$1 AND action='PERMISSION_GRANTED'",
             Tuple.of(championship)));
 
-    updatePermissions(
-            owner.token(),
-            championship,
-            collaborator.userId(),
-            "\"1\"",
-            "[\"EDIT_CHAMPIONSHIP\"]",
-            "")
-        .then()
-        .statusCode(200)
-        .header("ETag", "\"1\"");
+    Response noOpGrant =
+        updatePermissions(
+                owner.token(),
+                championship,
+                collaborator.userId(),
+                granted.getHeader("ETag"),
+                "[\"EDIT_CHAMPIONSHIP\"]",
+                "")
+            .then()
+            .statusCode(200)
+            .header("ETag", "\"1\"")
+            .body("version", org.hamcrest.Matchers.equalTo(1))
+            .extract()
+            .response();
     assertEquals(1L, auditCount(championship, "PERMISSION_GRANTED"));
 
     var championshipEtag =
@@ -137,11 +141,17 @@ class ChampionshipMemberResourceTest {
 
     Response revoked =
         updatePermissions(
-            owner.token(), championship, collaborator.userId(), "\"1\"", "[]", "Edição encerrada");
+            owner.token(),
+            championship,
+            collaborator.userId(),
+            noOpGrant.getHeader("ETag"),
+            "[]",
+            "Edição encerrada");
     revoked
         .then()
         .statusCode(200)
         .header("ETag", "\"2\"")
+        .body("version", org.hamcrest.Matchers.equalTo(2))
         .body("permissions", org.hamcrest.Matchers.empty());
     assertEquals(
         0L,

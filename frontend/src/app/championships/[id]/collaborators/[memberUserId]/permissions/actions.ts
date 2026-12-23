@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { ChampionshipApiError } from "@/lib/api/championships";
 import type {
   ChampionshipMember,
@@ -15,6 +14,8 @@ const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 export type PermissionFormValues = {
   editChampionship: boolean;
+  manageCategories: boolean;
+  manageTeams: boolean;
   justification: string;
 };
 
@@ -49,8 +50,15 @@ export async function updateCollaboratorPermissionsAction(
 ): Promise<PermissionActionState> {
   const version = Number(formData.get("version"));
   const editChampionship = formData.get("editChampionship") === "on";
+  const manageCategories = formData.get("manageCategories") === "on";
+  const manageTeams = formData.get("manageTeams") === "on";
   const justification = String(formData.get("justification") ?? "");
-  const values = { editChampionship, justification };
+  const values = {
+    editChampionship,
+    manageCategories,
+    manageTeams,
+    justification,
+  };
   if (
     !uuidPattern.test(championshipId) ||
     !uuidPattern.test(memberUserId) ||
@@ -66,10 +74,22 @@ export async function updateCollaboratorPermissionsAction(
       version,
     };
   }
-  const permissions: ChampionshipMemberPermission[] = editChampionship
-    ? ["EDIT_CHAMPIONSHIP"]
-    : [];
   try {
+    const current = await fetchChampionshipMember(championshipId, memberUserId);
+    if (current.member.version !== version) {
+      return {
+        kind: "conflict",
+        message:
+          "As permissões mudaram desde a consulta. Compare o estado atual antes de decidir novamente.",
+        values,
+        version,
+        currentMember: current.member,
+      };
+    }
+    const permissions: ChampionshipMemberPermission[] = [];
+    if (editChampionship) permissions.push("EDIT_CHAMPIONSHIP");
+    if (manageCategories) permissions.push("MANAGE_CATEGORIES");
+    if (manageTeams) permissions.push("MANAGE_TEAMS");
     const result = await replaceChampionshipMemberPermissions(
       championshipId,
       memberUserId,
@@ -77,9 +97,6 @@ export async function updateCollaboratorPermissionsAction(
       permissions,
       justification,
     );
-    revalidatePath(`/championships/${championshipId}`);
-    revalidatePath(`/championships/${championshipId}/edit`);
-    revalidatePath(`/championships/${championshipId}/collaborators`);
     return {
       kind: "saved",
       message: "Permissões atualizadas.",

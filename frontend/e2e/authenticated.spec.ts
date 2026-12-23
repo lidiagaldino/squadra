@@ -136,10 +136,14 @@ async function registerOrganizer(page: Page, email: string, password: string) {
 }
 
 async function openAccountAndReadIdentifier(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 900 });
   const details = page.locator(
     width < 1024 ? "header details.user-menu" : "aside details.user-menu",
   );
   await details.locator("summary").click();
+  await expect(
+    details.getByRole("button", { name: "Copiar identificador" }),
+  ).toHaveAttribute("data-hydrated", "true");
   const identifier = (
     await details.locator("fieldset code").textContent()
   )?.trim();
@@ -482,6 +486,355 @@ test("authenticated championship lifecycle, authorization, isolation and conflic
   await expect(page).toHaveURL(/\/login$/);
 });
 
+test("category administration uses championship permissions and real backend data", async ({
+  browser,
+  page,
+}, testInfo) => {
+  const ownerEmail = `i033-owner-${Date.now()}@squadra.test`;
+  const ownerPassword = "SquadraE2e!2026CategoryOwner";
+  const recipientEmail = `i033-recipient-${Date.now()}@squadra.test`;
+  const recipientPassword = "SquadraE2e!2026CategoryRecipient";
+  const ownerDirectBackendRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).port === "8081") {
+      ownerDirectBackendRequests.push(request.url());
+    }
+  });
+
+  await registerOrganizer(page, ownerEmail, ownerPassword);
+  const { details: ownerMenu, identifier: ownerUserId } =
+    await openAccountAndReadIdentifier(page, 1440);
+  await ownerMenu.locator("summary").click();
+  await page.goto("/championships/new");
+  const championshipName = `I03.3 Categories ${Date.now()}`;
+  await page.getByLabel("Nome do campeonato *").fill(championshipName);
+  await page.getByRole("button", { name: "Criar campeonato" }).click();
+  const detailLink = page.getByRole("link", {
+    name: "Ver detalhes do campeonato",
+  });
+  const detailPath = await detailLink.getAttribute("href");
+  expect(detailPath).toMatch(/^\/championships\/[0-9a-f-]{36}$/i);
+  const categoriesPath = `${detailPath}/categories`;
+
+  await page.goto(categoriesPath);
+  await expect(
+    page.getByRole("heading", {
+      name: "Este campeonato ainda não tem categorias",
+    }),
+  ).toBeVisible();
+  await checkA11y(page, "I03.3 empty categories state");
+  await page.getByRole("link", { name: "Criar categoria" }).click();
+  const name = page.getByLabel("Nome da categoria");
+  const reason = page.getByLabel("Justificativa *");
+  await name.fill("x");
+  await expect(
+    page.getByText("O nome deve ter de 2 a 60 caracteres após a normalização."),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Criar categoria" }),
+  ).toBeDisabled();
+  await name.fill("  Sub   15  ");
+  await reason.fill("Criar categorias para o campeonato");
+  await checkA11y(page, "I03.3 category create form");
+  const createCategoryButton = page.getByRole("button", {
+    name: "Criar categoria",
+  });
+  await mkdir(join(testInfo.outputDir, "i03.3"), { recursive: true });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page, width);
+    await page.screenshot({
+      path: join(testInfo.outputDir, "i03.3", `category-create-${width}.png`),
+      fullPage: true,
+    });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  let releaseCategoryCreate: (() => void) | undefined;
+  let confirmCategoryCreateIntercept: (() => void) | undefined;
+  const categoryCreateIntercepted = new Promise<void>((resolve) => {
+    confirmCategoryCreateIntercept = resolve;
+  });
+  const holdCategoryCreate = new Promise<void>((resolve) => {
+    releaseCategoryCreate = resolve;
+  });
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname.endsWith("/categories/new")
+    ) {
+      confirmCategoryCreateIntercept?.();
+      await holdCategoryCreate;
+    }
+    await route.continue();
+  });
+  await tabUntilFocused(page, reason);
+  await tabUntilFocused(page, createCategoryButton);
+  await page.keyboard.press("Enter");
+  await categoryCreateIntercepted;
+  await expect(page.getByRole("button", { name: "Salvando…" })).toBeDisabled();
+  releaseCategoryCreate?.();
+  await expect(
+    page.getByText("Categoria criada.", { exact: true }),
+  ).toBeVisible();
+  await page.unrouteAll({ behavior: "wait" });
+  await page.getByRole("link", { name: "Ver categorias" }).click();
+  await expect(page.getByRole("heading", { name: "Sub 15" })).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "Lista de categorias" })
+      .getByText("0 equipes", { exact: true })
+      .first(),
+  ).toBeVisible();
+
+  await mkdir(join(testInfo.outputDir, "i03.3"), { recursive: true });
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page, width);
+    await page.screenshot({
+      path: join(testInfo.outputDir, "i03.3", `categories-owner-${width}.png`),
+      fullPage: true,
+    });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await checkA11y(page, "I03.3 populated categories desktop");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await checkA11y(page, "I03.3 populated categories mobile");
+  const search = page.getByRole("searchbox", { name: "Buscar categorias" });
+  await tabUntilFocused(page, search);
+  await search.fill("sub");
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(page).toHaveURL(/\?q=sub$/i);
+  await expect(page.getByRole("heading", { name: "Sub 15" })).toBeVisible();
+  await search.fill("😀".repeat(101));
+  await page.getByRole("button", { name: "Buscar" }).click();
+  await expect(
+    page.getByText("A busca deve ter de 1 a 100 caracteres.", { exact: true }),
+  ).toBeVisible();
+
+  await page.goto(categoriesPath);
+  await page.getByRole("link", { name: "Nova categoria" }).click();
+  await page.getByLabel("Nome da categoria").fill("Sub 15");
+  await page.getByLabel("Justificativa *").fill("Verificar unicidade");
+  await page.getByRole("button", { name: "Criar categoria" }).click();
+  await expect(
+    page.getByText("Já existe uma categoria com esse nome neste campeonato.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Nome da categoria")).toHaveValue("Sub 15");
+
+  await page.goto(categoriesPath);
+  const categoryRow = page.locator("li").filter({ hasText: "Sub 15" });
+  await categoryRow.getByRole("link", { name: "Editar" }).click();
+  await expect(page).toHaveURL(/\/categories\/[0-9a-f-]{36}\/edit$/i);
+  const editPath = page.url();
+  await expect(page.locator("form")).toHaveAttribute("data-hydrated", "true");
+  const staleContext = await browser.newContext();
+  await staleContext.addCookies(await page.context().cookies());
+  const stalePage = await staleContext.newPage();
+  await stalePage.goto(editPath);
+  await expect(stalePage.locator("form")).toHaveAttribute(
+    "data-hydrated",
+    "true",
+  );
+  await expect(stalePage.getByLabel("Nome da categoria")).toHaveValue("Sub 15");
+  const staleVersion = await stalePage
+    .locator('input[name="version"]')
+    .inputValue();
+  await checkA11y(page, "I03.3 category edit form");
+  await page.getByLabel("Nome da categoria").fill("Sub 15 Atualizada");
+  await page.getByLabel(/Justificativa/).fill("Atualizar nome");
+  await expect(page.getByLabel("Nome da categoria")).toHaveValue(
+    "Sub 15 Atualizada",
+  );
+  await expect(page.getByLabel(/Justificativa/)).toHaveValue("Atualizar nome");
+  await page.getByRole("button", { name: "Salvar categoria" }).click();
+  await expect(
+    page.getByText("Categoria atualizada.", { exact: true }),
+  ).toBeVisible();
+  const currentVersionInput = page.locator('input[name="version"]');
+  await expect
+    .poll(async () => Number(await currentVersionInput.inputValue()))
+    .toBeGreaterThan(Number(staleVersion));
+  await expect(stalePage.locator('input[name="version"]')).toHaveValue(
+    staleVersion,
+  );
+  await stalePage.getByLabel("Nome da categoria").fill("Sub 15 Sobrescrita");
+  await stalePage
+    .getByLabel(/Justificativa/)
+    .fill("Rever alteração concorrente");
+  await expect(stalePage.getByLabel(/Justificativa/)).toHaveValue(
+    "Rever alteração concorrente",
+  );
+  await stalePage.getByRole("button", { name: "Salvar categoria" }).click();
+  await expect(
+    stalePage.getByText(/A categoria foi alterada por outra pessoa/),
+  ).toBeVisible();
+  await expect(
+    stalePage.getByRole("button", {
+      name: "Manter minha edição e usar a versão atual",
+    }),
+  ).toBeVisible();
+  await stalePage
+    .getByRole("button", { name: "Manter minha edição e usar a versão atual" })
+    .click();
+  await expect(
+    stalePage.getByText(/Nada foi reenviado automaticamente/),
+  ).toBeVisible();
+  await stalePage.getByRole("button", { name: "Salvar categoria" }).click();
+  await expect(
+    stalePage.getByText("Categoria atualizada.", { exact: true }),
+  ).toBeVisible();
+  await staleContext.close();
+
+  await page.goto(categoriesPath);
+  await page.getByRole("button", { name: "Remover" }).click();
+  const removalDialog = page.getByRole("dialog", {
+    name: "Remover categoria?",
+  });
+  await expect(removalDialog).toBeVisible();
+  await checkA11y(page, "I03.3 category removal dialog");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expectNoHorizontalOverflow(page, 360);
+  await page.screenshot({
+    path: join(testInfo.outputDir, "i03.3", "category-removal-360.png"),
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.screenshot({
+    path: join(testInfo.outputDir, "i03.3", "category-removal-1440.png"),
+    fullPage: true,
+  });
+  await removalDialog
+    .getByLabel("Justificativa *")
+    .fill("Encerrar categoria sem dependências");
+  await expect(removalDialog.getByLabel("Justificativa *")).toHaveValue(
+    "Encerrar categoria sem dependências",
+  );
+  const confirmRemoval = removalDialog.getByRole("button", {
+    name: "Confirmar remoção",
+  });
+  await tabUntilFocused(page, confirmRemoval);
+  await page.keyboard.press("Enter");
+  await expect(removalDialog.getByRole("status")).toHaveText(
+    "Categoria removida permanentemente.",
+  );
+  await removalDialog.getByRole("button", { name: "Fechar" }).click();
+  await expect(
+    page.getByText("Sub 15 Sobrescrita", { exact: true }),
+  ).toHaveCount(0);
+
+  const recipientContext = await browser.newContext();
+  const recipientPage = await recipientContext.newPage();
+  const recipientDirectBackendRequests: string[] = [];
+  recipientPage.on("request", (request) => {
+    if (new URL(request.url()).port === "8081") {
+      recipientDirectBackendRequests.push(request.url());
+    }
+  });
+  await registerOrganizer(recipientPage, recipientEmail, recipientPassword);
+  const { details: recipientMenu, identifier: recipientUserId } =
+    await openAccountAndReadIdentifier(recipientPage, 390);
+  await recipientMenu.locator("summary").click();
+  await page.goto(`${detailPath}/collaborators/invite`);
+  await page.getByLabel("Identificador Squadra *").fill(recipientUserId);
+  await page.getByRole("button", { name: "Enviar convite" }).click();
+  await expect(
+    page.getByText("Convite enviado", { exact: true }),
+  ).toBeVisible();
+
+  await recipientPage.goto("/dashboard");
+  await expect(recipientPage.getByText(championshipName)).toBeVisible();
+  await recipientPage.getByRole("link", { name: "Ver convite" }).click();
+  await recipientPage.getByRole("button", { name: "Aceitar convite" }).click();
+  await recipientPage.getByRole("link", { name: "Acessar campeonato" }).click();
+  await recipientPage.getByRole("link", { name: "Categorias" }).click();
+  await expect(
+    recipientPage.getByRole("heading", {
+      name: "Este campeonato ainda não tem categorias",
+    }),
+  ).toBeVisible();
+  await expect(
+    recipientPage.getByRole("link", { name: "Nova categoria" }),
+  ).toHaveCount(0);
+  await recipientPage.goto(`${categoriesPath}/new`);
+  await expect(
+    recipientPage.getByText("Acesso somente para leitura", { exact: true }),
+  ).toBeVisible();
+
+  await page.goto(`${detailPath}/collaborators`);
+  const recipientCard = page
+    .locator('[data-slot="card"]')
+    .filter({ hasText: recipientUserId });
+  await recipientCard.getByRole("link", { name: "Editar permissões" }).click();
+  await page.getByRole("checkbox", { name: /Gerenciar categorias/ }).check();
+  await page
+    .getByLabel("Justificativa *")
+    .fill("Colaboração na gestão de categorias");
+  await page.getByRole("button", { name: "Salvar alterações" }).click();
+  await checkA11y(page, "I03.3 category permission editor");
+  await expect(
+    page.getByText("Permissões atualizadas.", { exact: true }),
+  ).toBeVisible();
+  await mkdir(join(testInfo.outputDir, "i03.3"), { recursive: true });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page, width);
+    await page.screenshot({
+      path: join(
+        testInfo.outputDir,
+        "i03.3",
+        `category-permission-${width}.png`,
+      ),
+      fullPage: true,
+    });
+  }
+
+  await recipientPage.goto(categoriesPath);
+  await expect(
+    recipientPage.getByRole("link", { name: "Nova categoria" }),
+  ).toBeVisible();
+  await recipientPage.getByRole("link", { name: "Nova categoria" }).click();
+  await recipientPage.getByLabel("Nome da categoria").fill("Sub 13");
+  await recipientPage
+    .getByLabel("Justificativa *")
+    .fill("Cadastro pela colaboradora autorizada");
+  await recipientPage.getByRole("button", { name: "Criar categoria" }).click();
+  await expect(
+    recipientPage.getByText("Categoria criada.", { exact: true }),
+  ).toBeVisible();
+  await page.goto(`${detailPath}/collaborators/${recipientUserId}/permissions`);
+  await page.getByRole("checkbox", { name: /Gerenciar categorias/ }).uncheck();
+  await page
+    .getByLabel("Justificativa *")
+    .fill("Revogar acesso à gestão de categorias");
+  await page.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect(
+    page.getByText("Permissões atualizadas.", { exact: true }),
+  ).toBeVisible();
+  await recipientPage.goto(`${categoriesPath}/new`);
+  await expect(
+    recipientPage.getByText("Acesso somente para leitura", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    recipientPage.getByRole("button", { name: "Criar categoria" }),
+  ).toHaveCount(0);
+
+  const outsiderContext = await browser.newContext();
+  const outsiderPage = await outsiderContext.newPage();
+  await login(outsiderPage, organizerB);
+  await outsiderPage.goto(categoriesPath);
+  await expect(
+    outsiderPage.getByRole("heading", { name: "Esta página não existe" }),
+  ).toBeVisible();
+  await outsiderContext.close();
+  await expect(ownerUserId).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(ownerDirectBackendRequests).toEqual([]);
+  expect(recipientDirectBackendRequests).toEqual([]);
+  await recipientContext.close();
+});
+
 test("recipient accepts a read-only invitation and cannot cross championship boundaries", async ({
   browser,
   page,
@@ -547,7 +900,13 @@ test("recipient accepts a read-only invitation and cannot cross championship bou
   }
 
   await recipientPage.setViewportSize({ width: 1440, height: 900 });
-  await recipientPage.getByRole("link", { name: "Ver convite" }).click();
+  await recipientPage
+    .locator('[data-slot="card"]')
+    .filter({ hasText: championshipName })
+    .filter({ hasText: "Pendente" })
+    .getByRole("link", { name: "Ver convite" })
+    .click();
+  await expect(recipientPage).toHaveURL(`/invitations/${invitationId}`);
   await expect(
     recipientPage.getByRole("heading", { name: championshipName }),
   ).toBeVisible();
@@ -697,6 +1056,7 @@ test("owner administers collaborator access through the approved interfaces", as
   });
   const detailPath = await detailsLink.getAttribute("href");
   expect(detailPath).toMatch(/^\/championships\/[0-9a-f-]{36}$/i);
+  const championshipId = (detailPath as string).split("/").at(-1) as string;
   const collaboratorsPath = `${detailPath}/collaborators`;
   await page.goto(`${detailPath}/edit`);
   await expect(
@@ -774,6 +1134,9 @@ test("owner administers collaborator access through the approved interfaces", as
     page.getByRole("status").filter({ hasText: "Convite enviado" }),
   ).toContainText("Convite enviado");
   await page.getByRole("link", { name: "Ver convites enviados" }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`/championships/${championshipId}/collaborators/invitations$`),
+  );
 
   await page.goto(`${collaboratorsPath}/invite`);
   await page.getByLabel("Identificador Squadra *").fill(unrelatedId);
@@ -782,6 +1145,7 @@ test("owner administers collaborator access through the approved interfaces", as
     page.getByRole("status").filter({ hasText: "Convite enviado" }),
   ).toContainText("Convite enviado");
   await page.goto(`${collaboratorsPath}/invitations`);
+  await expect(page).toHaveURL(`${collaboratorsPath}/invitations`);
   await checkA11y(page, "sent invitations management");
   const unrelatedInvitation = page
     .locator('[data-slot="card"]')
@@ -799,11 +1163,19 @@ test("owner administers collaborator access through the approved interfaces", as
     .getByRole("button", { name: "Cancelar convite" })
     .click();
   await expect(
+    page.getByRole("status").filter({ hasText: "Convite cancelado." }),
+  ).toContainText("Convite cancelado.");
+  await expect(
     unrelatedInvitation.getByText("Cancelado", { exact: true }),
   ).toBeVisible();
   await unrelatedInvitation
     .getByRole("button", { name: "Renovar convite" })
     .click();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "Um novo convite foi enviado." }),
+  ).toContainText("Um novo convite foi enviado.");
   const renewedInvitation = page
     .locator('[data-slot="card"]')
     .filter({ hasText: unrelatedId })
@@ -823,7 +1195,16 @@ test("owner administers collaborator access through the approved interfaces", as
       fullPage: true,
     });
   }
-  await unrelatedPage.getByRole("link", { name: "Ver convite" }).click();
+  await unrelatedPage
+    .locator('[data-slot="card"]')
+    .filter({ hasText: championshipName })
+    .filter({ hasText: "Pendente" })
+    .getByRole("link", { name: "Ver convite" })
+    .click();
+  await expect(unrelatedPage).toHaveURL(/\/invitations\/[0-9a-f-]{36}$/i);
+  await expect(
+    unrelatedPage.getByRole("heading", { name: championshipName }),
+  ).toBeVisible();
   await checkA11y(unrelatedPage, "invitation details before decline");
   await unrelatedPage.getByRole("button", { name: "Recusar convite" }).click();
   await expect(
@@ -834,7 +1215,16 @@ test("owner administers collaborator access through the approved interfaces", as
   await expect(
     recipientPage.getByRole("heading", { name: championshipName }).first(),
   ).toBeVisible();
-  await recipientPage.getByRole("link", { name: "Ver convite" }).click();
+  await recipientPage
+    .locator('[data-slot="card"]')
+    .filter({ hasText: championshipName })
+    .filter({ hasText: "Pendente" })
+    .getByRole("link", { name: "Ver convite" })
+    .click();
+  await expect(recipientPage).toHaveURL(/\/invitations\/[0-9a-f-]{36}$/i);
+  await expect(
+    recipientPage.getByRole("heading", { name: championshipName }),
+  ).toBeVisible();
   const invitationPath = recipientPage.url();
   await checkA11y(recipientPage, "recipient invitation before acceptance");
   await recipientPage.getByRole("button", { name: "Aceitar convite" }).click();
@@ -843,6 +1233,9 @@ test("owner administers collaborator access through the approved interfaces", as
   });
   await expect(acceptedAccessLink).toBeVisible();
   await acceptedAccessLink.click();
+  await expect(recipientPage).toHaveURL(
+    new RegExp(`/championships/${championshipId}$`),
+  );
   await expect(
     recipientPage.getByRole("heading", { name: championshipName }),
   ).toBeVisible();
@@ -1017,12 +1410,10 @@ test("owner administers collaborator access through the approved interfaces", as
   ).toBeVisible();
   await recipientPage.goto(invitationPath);
   await expect(
-    recipientPage.getByText("Convite aceito", { exact: true }).first(),
+    recipientPage.getByText("Aceito", { exact: true }),
   ).toBeVisible();
-  await expect(
-    recipientPage.getByRole("link", { name: "Acessar campeonato" }),
-  ).toHaveCount(0);
-  await recipientPage.goto(detailPath as string);
+  await recipientPage.getByRole("link", { name: "Acessar campeonato" }).click();
+  await expect(recipientPage).toHaveURL(detailPath as string);
   await expect(
     recipientPage.getByRole("heading", { name: "Esta página não existe" }),
   ).toBeVisible();
@@ -1044,7 +1435,7 @@ test("organizer session expires and protected details stay inaccessible", async 
   await expect(page).toHaveURL(/\/login$/);
 });
 
-test("collector outage does not block championship writes and telemetry recovers", async ({
+test("collector outage does not block championship, category and team writes and telemetry recovers", async ({
   page,
   request,
 }) => {
@@ -1057,15 +1448,123 @@ test("collector outage does not block championship writes and telemetry recovers
     await page.getByRole("button", { name: "Criar campeonato" }).click();
     await expect(page.getByRole("heading", { name })).toBeVisible();
 
-    await page
-      .getByRole("link", { name: "Ver detalhes do campeonato" })
-      .click();
+    const detailsLink = page.getByRole("link", {
+      name: "Ver detalhes do campeonato",
+    });
+    const detailPath = await detailsLink.getAttribute("href");
+    expect(detailPath).toMatch(/^\/championships\/[0-9a-f-]{36}$/i);
+    await detailsLink.click();
     await page.getByRole("link", { name: "Editar informações" }).click();
     await page.getByLabel("Nome do campeonato *").fill(`${name} Edited`);
     await page.getByRole("button", { name: "Salvar alterações" }).click();
     await expect(
       page.getByRole("heading", { name: `${name} Edited` }),
     ).toBeVisible();
+
+    const categoryName = `Collector Category ${Date.now()}`;
+    await page.goto(`${detailPath}/categories/new`);
+    await page.getByLabel("Nome da categoria").fill(categoryName);
+    await page
+      .getByLabel("Justificativa *")
+      .fill("Criar categoria com collector indisponível");
+    await page.getByRole("button", { name: "Criar categoria" }).click();
+    await expect(
+      page.getByText("Categoria criada.", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Ver categorias" }).click();
+
+    const categoryRow = page
+      .locator('[aria-label="Lista de categorias"] li')
+      .filter({ hasText: categoryName });
+    const categoryEditHref = await categoryRow
+      .getByRole("link", { name: "Editar" })
+      .getAttribute("href");
+    expect(categoryEditHref).toMatch(/\/categories\/[0-9a-f-]{36}\/edit$/i);
+    const categoryId = (categoryEditHref as string).split("/").at(-2);
+
+    await page.goto(categoryEditHref as string);
+    await page.getByLabel("Nome da categoria").fill(`${categoryName} Edited`);
+    await page
+      .getByLabel("Justificativa *")
+      .fill("Editar categoria com collector indisponível");
+    await page.getByRole("button", { name: "Salvar categoria" }).click();
+    await expect(
+      page.getByText("Categoria atualizada.", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Ver categorias" }).click();
+
+    const teamName = `Collector Team ${Date.now()}`;
+    await page.goto(`${detailPath}/teams/new?categoryId=${categoryId}`);
+    await page.getByLabel(/Nome da equipe/).fill(teamName);
+    await page
+      .getByLabel("Justificativa *")
+      .fill("Criar equipe com collector indisponível");
+    await page.getByRole("button", { name: "Criar equipe" }).click();
+    await expect(
+      page.getByText("Equipe cadastrada.", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Ver equipes" }).click();
+
+    const teamsPath = `${detailPath}/teams`;
+    await page.goto(teamsPath);
+    const teamRow = page
+      .locator('[aria-label="Lista de equipes"] li')
+      .filter({ hasText: teamName });
+    const teamEditHref = await teamRow
+      .getByRole("link", { name: "Editar" })
+      .getAttribute("href");
+    expect(teamEditHref).toMatch(
+      /\/categories\/[0-9a-f-]{36}\/teams\/[0-9a-f-]{36}\/edit$/i,
+    );
+
+    await page.goto(teamEditHref as string);
+    await page.getByLabel(/Nome da equipe/).fill(`${teamName} Edited`);
+    await page
+      .getByLabel("Justificativa *")
+      .fill("Editar equipe com collector indisponível");
+    await page.getByRole("button", { name: "Salvar equipe" }).click();
+    await expect(
+      page.getByText("Equipe atualizada.", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Ver equipes" }).click();
+
+    const updatedTeamRow = page
+      .locator('[aria-label="Lista de equipes"] li')
+      .filter({ hasText: `${teamName} Edited` });
+    await updatedTeamRow.getByRole("button", { name: "Remover" }).click();
+    const teamRemovalDialog = page.getByRole("dialog", {
+      name: "Excluir equipe?",
+    });
+    await teamRemovalDialog
+      .getByLabel("Justificativa *")
+      .fill("Remover equipe com collector indisponível");
+    await teamRemovalDialog
+      .getByRole("button", { name: "Excluir equipe" })
+      .click();
+    await expect(
+      teamRemovalDialog.getByText("Equipe removida permanentemente."),
+    ).toBeVisible();
+    await teamRemovalDialog.getByRole("button", { name: "Fechar" }).click();
+
+    await page.goto(`${detailPath}/categories`);
+    const emptyCategoryRow = page
+      .locator('[aria-label="Lista de categorias"] li')
+      .filter({ hasText: `${categoryName} Edited` });
+    await expect(emptyCategoryRow).toContainText("0 equipes");
+    await emptyCategoryRow.getByRole("button", { name: "Remover" }).click();
+    const categoryRemovalDialog = page.getByRole("dialog", {
+      name: "Remover categoria?",
+    });
+    await categoryRemovalDialog
+      .getByLabel("Justificativa *")
+      .fill("Remover categoria vazia com collector indisponível");
+    await categoryRemovalDialog
+      .getByRole("button", { name: "Confirmar remoção" })
+      .click();
+    await expect(
+      categoryRemovalDialog.getByText("Categoria removida permanentemente."),
+    ).toBeVisible();
+    await categoryRemovalDialog.getByRole("button", { name: "Fechar" }).click();
   } finally {
     controlDisposableService("up", "-d", "--wait", "otel-collector");
   }
@@ -1132,4 +1631,525 @@ test("database outage is sanitized and the organizer can retry after recovery", 
   await expect(page.getByRole("heading", { name: updatedName })).toBeVisible();
   await page.goto(detailPath as string);
   await expect(page.getByRole("heading", { name: updatedName })).toBeVisible();
+});
+
+test("team administration uses real categories, counts and independent permissions", async ({
+  browser,
+  page,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const suffix = Date.now();
+  const ownerEmail = `i035-owner-${suffix}@squadra.test`;
+  const ownerPassword = "SquadraE2e!2026TeamOwner";
+  const collaboratorEmail = `i035-collaborator-${suffix}@squadra.test`;
+  const collaboratorPassword = "SquadraE2e!2026TeamCollaborator";
+  const outsiderEmail = `i035-outsider-${suffix}@squadra.test`;
+  const outsiderPassword = "SquadraE2e!2026TeamOutsider";
+  const directBackendRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).port === "8081") {
+      directBackendRequests.push(request.url());
+    }
+  });
+
+  await registerOrganizer(page, ownerEmail, ownerPassword);
+  const championshipName = `I03.5 Teams ${suffix}`;
+  await page.goto("/championships/new");
+  await page.getByLabel("Nome do campeonato *").fill(championshipName);
+  await page.getByRole("button", { name: "Criar campeonato" }).click();
+  const detailsLink = page.getByRole("link", {
+    name: "Ver detalhes do campeonato",
+  });
+  const detailPath = await detailsLink.getAttribute("href");
+  expect(detailPath).toMatch(/^\/championships\/[0-9a-f-]{36}$/i);
+  const championshipId = (detailPath as string).split("/").at(-1) as string;
+  const categoriesPath = `${detailPath}/categories`;
+  const teamsPath = `${detailPath}/teams`;
+
+  async function reauthenticate(target: Page, email: string, password: string) {
+    await target.goto("/auth/logout");
+    await login(target, { email, password });
+  }
+
+  await page.goto(teamsPath);
+  await expect(
+    page.getByText(
+      "Cadastre uma categoria antes de registrar equipes neste campeonato.",
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Criar categoria" }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Nova equipe" })).toHaveCount(0);
+  await checkA11y(page, "I03.5 teams empty state without categories");
+
+  async function createCategory(name: string) {
+    await page.goto(`${detailPath}/categories/new`);
+    await page.getByLabel("Nome da categoria").fill(name);
+    await page.getByLabel("Justificativa *").fill(`Criar ${name}`);
+    await page.getByRole("button", { name: "Criar categoria" }).click();
+    await expect(
+      page.getByText("Categoria criada.", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Ver categorias" }).click();
+    const row = page.locator("li").filter({ hasText: name });
+    const editHref = await row
+      .getByRole("link", { name: "Editar" })
+      .getAttribute("href");
+    expect(editHref).toMatch(/\/categories\/[0-9a-f-]{36}\/edit$/i);
+    return (editHref as string).split("/").at(-2) as string;
+  }
+
+  const category15Id = await createCategory("Sub-15");
+  const category17Id = await createCategory("Sub-17");
+
+  // The disposable provider intentionally uses a 60-second session. Re-login
+  // the same owner before the longer team journey so the scenario validates
+  // persisted identity and data without crossing the session-expiry boundary.
+  await page.goto("/auth/logout");
+  await login(page, { email: ownerEmail, password: ownerPassword });
+
+  async function createTeam(
+    categoryId: string,
+    name: string,
+    verifyPendingState = false,
+  ) {
+    await page.goto(`${teamsPath}/new?categoryId=${categoryId}`);
+    await expect(page.locator("form")).toHaveAttribute("data-hydrated", "true");
+    await expect(page.locator("#team-category")).toHaveValue(categoryId);
+    await page.getByLabel(/Nome da equipe/).fill(name);
+    await page.getByLabel("Justificativa *").fill(`Cadastrar ${name}`);
+    const submit = page.locator('form button[type="submit"]');
+    if (verifyPendingState) {
+      let releaseRequest: (() => void) | undefined;
+      let confirmRequest: (() => void) | undefined;
+      const intercepted = new Promise<void>((resolve) => {
+        confirmRequest = resolve;
+      });
+      const blockedRequest = new Promise<void>((resolve) => {
+        releaseRequest = resolve;
+      });
+      await page.route("**/*", async (route) => {
+        const request = route.request();
+        if (
+          request.method() === "POST" &&
+          new URL(request.url()).pathname.endsWith("/teams/new")
+        ) {
+          confirmRequest?.();
+          await blockedRequest;
+        }
+        await route.continue();
+      });
+      await tabUntilFocused(page, submit);
+      await page.keyboard.press("Enter");
+      await intercepted;
+      await expect(submit).toBeDisabled();
+      await expect(submit).toContainText("Salvando…");
+      releaseRequest?.();
+      await page.unrouteAll({ behavior: "wait" });
+    } else {
+      await submit.click();
+    }
+  }
+
+  await createTeam(category15Id, "Panteras FC", true);
+  await expect(
+    page.getByText("Equipe cadastrada.", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Ver equipes" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Panteras FC" }),
+  ).toBeVisible();
+  await createTeam(category17Id, "Panteras FC");
+  await expect(
+    page.getByText("Equipe cadastrada.", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Ver equipes" }).click();
+  await page.goto(teamsPath);
+  await expect(page.getByRole("heading", { name: "Panteras FC" })).toHaveCount(
+    2,
+  );
+
+  await createTeam(category15Id, "Panteras FC");
+  await expect(
+    page.getByText("Já existe uma equipe com esse nome nesta categoria.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(page.getByLabel(/Nome da equipe/)).toHaveValue("Panteras FC");
+
+  await page.goto(categoriesPath);
+  const categoryRows = page.locator('[aria-label="Lista de categorias"] li');
+  await expect(categoryRows.filter({ hasText: "Sub-15" })).toContainText(
+    "1 equipe",
+  );
+  await expect(categoryRows.filter({ hasText: "Sub-17" })).toContainText(
+    "1 equipe",
+  );
+  await expect(
+    categoryRows
+      .filter({ hasText: "Sub-15" })
+      .getByRole("link", { name: "Ver equipes" }),
+  ).toHaveAttribute("href", new RegExp(`teams\\?categoryId=${category15Id}`));
+
+  await page.goto(teamsPath);
+  await checkA11y(page, "I03.5 populated team list");
+  await mkdir(join(testInfo.outputDir, "i03.5"), { recursive: true });
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page, width);
+    await page.screenshot({
+      path: join(testInfo.outputDir, "i03.5", `teams-list-${width}.png`),
+      fullPage: true,
+    });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("searchbox", { name: "Buscar equipe" }).fill("panteras");
+  await page.getByRole("button", { name: "Filtrar equipes" }).click();
+  await expect(page).toHaveURL(/\?q=panteras$/i);
+  await expect(page.getByRole("heading", { name: "Panteras FC" })).toHaveCount(
+    2,
+  );
+  await page.getByLabel("Filtrar por categoria").selectOption(category15Id);
+  await page.getByRole("button", { name: "Filtrar equipes" }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`q=panteras&categoryId=${category15Id}`),
+  );
+  await expect(page.getByRole("heading", { name: "Panteras FC" })).toHaveCount(
+    1,
+  );
+  await page.getByRole("link", { name: "Limpar filtros" }).click();
+
+  const firstTeamRow = page
+    .locator('[aria-label="Lista de equipes"] li')
+    .filter({ hasText: "Panteras FC" })
+    .filter({ hasText: "Sub-15" })
+    .first();
+  const firstTeamActions = firstTeamRow.locator(
+    'summary[aria-label="Ações da equipe Panteras FC"]',
+  );
+  await firstTeamActions.focus();
+  await page.keyboard.press("Enter");
+  const firstTeamMenu = firstTeamRow.locator("details[open]");
+  const firstTeamEdit = firstTeamMenu.getByRole("link", { name: "Editar" });
+  await expect(firstTeamEdit).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(firstTeamEdit).toBeFocused();
+  await expect(firstTeamEdit).toBeInViewport({ ratio: 0.9 });
+  await checkA11y(page, "I03.5 mobile team action menu");
+  await page.screenshot({
+    path: join(testInfo.outputDir, "i03.5", "teams-actions-390.png"),
+  });
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(
+    /\/categories\/[0-9a-f-]{36}\/teams\/[0-9a-f-]{36}\/edit$/i,
+  );
+  await expect(page.locator("form")).toHaveAttribute("data-hydrated", "true");
+  await checkA11y(page, "I03.5 team edit form");
+  await mkdir(join(testInfo.outputDir, "i03.5"), { recursive: true });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page, width);
+    await page.screenshot({
+      path: join(testInfo.outputDir, "i03.5", `team-edit-${width}.png`),
+      fullPage: true,
+    });
+  }
+  await page.setViewportSize({ width: 390, height: 900 });
+  const editPath = page.url();
+  await reauthenticate(page, ownerEmail, ownerPassword);
+  await page.goto(editPath);
+  await expect(page.locator("form")).toHaveAttribute("data-hydrated", "true");
+  const staleEditPage = await page.context().newPage();
+  await staleEditPage.goto(editPath);
+  await expect(staleEditPage.locator("form")).toHaveAttribute(
+    "data-hydrated",
+    "true",
+  );
+  await expect(staleEditPage.getByLabel(/Nome da equipe/)).toHaveValue(
+    "Panteras FC",
+  );
+  const updatedTeamName = "Panteras do Sul";
+  await page.getByLabel(/Nome da equipe/).fill(updatedTeamName);
+  await expect(page.getByLabel(/Nome da equipe/)).toHaveValue(updatedTeamName);
+  await page.getByLabel(/Justificativa/).fill("Atualizar nome da equipe");
+  await expect(page.getByLabel(/Justificativa/)).toHaveValue(
+    "Atualizar nome da equipe",
+  );
+  await expect(page.getByLabel(/Nome da equipe/)).toHaveValue(updatedTeamName);
+  await page.getByRole("button", { name: "Salvar equipe" }).click();
+  await expect(
+    page.getByText("Equipe atualizada.", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel(/Nome da equipe/)).toHaveValue(updatedTeamName);
+  let finalTeamName = updatedTeamName;
+  const conflictTeamName = "Panteras do Sul revisadas";
+  await staleEditPage.getByLabel(/Nome da equipe/).fill(conflictTeamName);
+  await staleEditPage
+    .getByLabel(/Justificativa/)
+    .fill("Revisar alteração concorrente");
+  await staleEditPage.getByRole("button", { name: "Salvar equipe" }).click();
+  await expect(
+    staleEditPage.getByText(/A equipe foi alterada por outra pessoa/),
+  ).toBeVisible();
+  await expect(staleEditPage.getByLabel(/Nome da equipe/)).toHaveValue(
+    conflictTeamName,
+  );
+  await staleEditPage
+    .getByRole("button", {
+      name: "Manter minha edição e usar a versão atual",
+    })
+    .click();
+  await staleEditPage.getByRole("button", { name: "Salvar equipe" }).click();
+  await expect(
+    staleEditPage.getByText("Equipe atualizada.", { exact: true }),
+  ).toBeVisible();
+  finalTeamName = conflictTeamName;
+  await staleEditPage.close();
+  await page.getByRole("link", { name: "Ver equipes" }).click();
+  await expect(
+    page.getByText(finalTeamName, { exact: true }).first(),
+  ).toBeVisible();
+
+  const collaboratorContext = await browser.newContext();
+  const collaboratorPage = await collaboratorContext.newPage();
+  await registerOrganizer(
+    collaboratorPage,
+    collaboratorEmail,
+    collaboratorPassword,
+  );
+  const { details: collaboratorMenu, identifier: collaboratorUserId } =
+    await openAccountAndReadIdentifier(collaboratorPage, 390);
+  await collaboratorMenu.locator("summary").click();
+
+  await page.goto(`${detailPath}/collaborators/invite`);
+  await page.getByLabel("Identificador Squadra *").fill(collaboratorUserId);
+  await page.getByRole("button", { name: "Enviar convite" }).click();
+  await expect(
+    page.getByText("Convite enviado", { exact: true }),
+  ).toBeVisible();
+  await collaboratorPage.goto("/dashboard");
+  await expect(collaboratorPage.getByText(championshipName)).toBeVisible();
+  await collaboratorPage.getByRole("link", { name: "Ver convite" }).click();
+  await collaboratorPage
+    .getByRole("button", { name: "Aceitar convite" })
+    .click();
+  await collaboratorPage
+    .getByRole("link", { name: "Acessar campeonato" })
+    .click();
+
+  await reauthenticate(page, ownerEmail, ownerPassword);
+  await reauthenticate(
+    collaboratorPage,
+    collaboratorEmail,
+    collaboratorPassword,
+  );
+
+  async function setCollaboratorPermission(
+    permission: "Gerenciar categorias" | "Gerenciar equipes",
+    granted: boolean,
+    reason: string,
+  ) {
+    await page.goto(
+      `${detailPath}/collaborators/${collaboratorUserId}/permissions`,
+    );
+    const checkbox = page.getByRole("checkbox", {
+      name: new RegExp(permission),
+    });
+    if (granted) await checkbox.check();
+    else await checkbox.uncheck();
+    await page.getByLabel("Justificativa *").fill(reason);
+    await page.getByRole("button", { name: "Salvar alterações" }).click();
+    await expect(
+      page.getByText("Permissões atualizadas.", { exact: true }),
+    ).toBeVisible();
+  }
+
+  await setCollaboratorPermission(
+    "Gerenciar categorias",
+    true,
+    "Permitir organização das categorias",
+  );
+  await collaboratorPage.goto(`${detailPath}/teams`);
+  await expect(
+    collaboratorPage.getByText("Acesso somente para leitura"),
+  ).toBeVisible();
+  await expect(
+    collaboratorPage.getByRole("link", { name: "Nova equipe" }),
+  ).toHaveCount(0);
+  await collaboratorPage.goto(`${detailPath}/teams/new`);
+  await expect(
+    collaboratorPage.getByText("Acesso somente para leitura"),
+  ).toBeVisible();
+
+  await setCollaboratorPermission(
+    "Gerenciar categorias",
+    false,
+    "Remover permissão de categorias",
+  );
+  await setCollaboratorPermission(
+    "Gerenciar equipes",
+    true,
+    "Permitir gestão de equipes",
+  );
+  await reauthenticate(
+    collaboratorPage,
+    collaboratorEmail,
+    collaboratorPassword,
+  );
+  await collaboratorPage.goto(`${detailPath}/teams`);
+  await expect(
+    collaboratorPage.getByRole("link", { name: "Nova equipe" }),
+  ).toBeVisible();
+  await expect(
+    collaboratorPage.getByRole("link", { name: "Ver equipes" }),
+  ).toHaveCount(0);
+  await collaboratorPage.goto(`${detailPath}/categories/new`);
+  await expect(
+    collaboratorPage.getByText("Acesso somente para leitura"),
+  ).toBeVisible();
+  await collaboratorPage.goto(
+    `${detailPath}/teams/new?categoryId=${category15Id}`,
+  );
+  await collaboratorPage.getByLabel(/Nome da equipe/).fill("Estrelas FC");
+  await collaboratorPage
+    .getByLabel("Justificativa *")
+    .fill("Cadastro pela colaboradora");
+  await checkA11y(collaboratorPage, "I03.5 collaborator team creation form");
+  await collaboratorPage.getByRole("button", { name: "Criar equipe" }).click();
+  await expect(
+    collaboratorPage.getByText("Equipe cadastrada.", { exact: true }),
+  ).toBeVisible();
+  await collaboratorPage.getByRole("link", { name: "Ver equipes" }).click();
+  await expect(
+    collaboratorPage.getByRole("heading", { name: "Estrelas FC" }),
+  ).toBeVisible();
+
+  await setCollaboratorPermission(
+    "Gerenciar equipes",
+    false,
+    "Revogar gestão de equipes",
+  );
+  await reauthenticate(page, ownerEmail, ownerPassword);
+  await reauthenticate(
+    collaboratorPage,
+    collaboratorEmail,
+    collaboratorPassword,
+  );
+  await collaboratorPage.goto(
+    `${detailPath}/teams/new?categoryId=${category15Id}`,
+  );
+  await expect(
+    collaboratorPage.getByText("Acesso somente para leitura"),
+  ).toBeVisible();
+  await collaboratorPage.goto(`${detailPath}/teams`);
+  await expect(
+    collaboratorPage.getByRole("link", { name: "Nova equipe" }),
+  ).toHaveCount(0);
+
+  await page.goto(categoriesPath);
+  const category15Row = page
+    .locator('[aria-label="Lista de categorias"] li')
+    .filter({ hasText: "Sub-15" });
+  await category15Row.getByRole("button", { name: "Remover" }).click();
+  const categoryDialog = page.getByRole("dialog", {
+    name: "Remover categoria?",
+  });
+  await categoryDialog
+    .getByLabel("Justificativa *")
+    .fill("Tentativa com equipes vinculadas");
+  await categoryDialog
+    .getByRole("button", { name: "Confirmar remoção" })
+    .click();
+  await expect(
+    categoryDialog.getByText(/possui equipes ou outros registros vinculados/),
+  ).toBeVisible();
+
+  await page.goto(teamsPath);
+  const teamRow = page
+    .locator('[aria-label="Lista de equipes"] li')
+    .filter({ hasText: finalTeamName });
+  const finalTeamActions = teamRow.locator(
+    `summary[aria-label="Ações da equipe ${finalTeamName}"]`,
+  );
+  await finalTeamActions.focus();
+  await page.keyboard.press("Enter");
+  await teamRow
+    .locator("details[open]")
+    .getByRole("button", { name: "Remover" })
+    .click();
+  const removalDialog = page.getByRole("dialog", { name: "Excluir equipe?" });
+  await checkA11y(page, "I03.5 team removal confirmation");
+  await mkdir(join(testInfo.outputDir, "i03.5"), { recursive: true });
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page, width);
+    await page.screenshot({
+      path: join(testInfo.outputDir, "i03.5", `team-removal-${width}.png`),
+      fullPage: true,
+    });
+  }
+  await removalDialog
+    .getByLabel("Justificativa *")
+    .fill("Remover equipe de teste");
+  await removalDialog.getByRole("button", { name: "Excluir equipe" }).click();
+  await expect(
+    page.getByText("Equipe removida permanentemente."),
+  ).toBeVisible();
+  await removalDialog.getByRole("button", { name: "Fechar" }).click();
+  await expect(teamRow).toHaveCount(0);
+
+  await page.goto(teamsPath);
+  const collaboratorTeam = page
+    .locator('[aria-label="Lista de equipes"] li')
+    .filter({ hasText: "Estrelas FC" });
+  await collaboratorTeam.getByRole("button", { name: "Remover" }).click();
+  const collaboratorRemovalDialog = page.getByRole("dialog", {
+    name: "Excluir equipe?",
+  });
+  await collaboratorRemovalDialog
+    .getByLabel("Justificativa *")
+    .fill("Remover equipe de teste");
+  await collaboratorRemovalDialog
+    .getByRole("button", { name: "Excluir equipe" })
+    .click();
+  await expect(
+    page.getByText("Equipe removida permanentemente."),
+  ).toBeVisible();
+  await collaboratorRemovalDialog
+    .getByRole("button", { name: "Fechar" })
+    .click();
+
+  await page.goto(categoriesPath);
+  const emptyCategory = page
+    .locator('[aria-label="Lista de categorias"] li')
+    .filter({ hasText: "Sub-15" });
+  await expect(emptyCategory).toContainText("0 equipes");
+  await emptyCategory.getByRole("button", { name: "Remover" }).click();
+  const emptyRemovalDialog = page.getByRole("dialog", {
+    name: "Remover categoria?",
+  });
+  await emptyRemovalDialog
+    .getByLabel("Justificativa *")
+    .fill("Remover categoria vazia");
+  await emptyRemovalDialog
+    .getByRole("button", { name: "Confirmar remoção" })
+    .click();
+  await expect(
+    page.getByText("Categoria removida permanentemente.", { exact: true }),
+  ).toBeVisible();
+  await emptyRemovalDialog.getByRole("button", { name: "Fechar" }).click();
+  await expect(page.getByRole("heading", { name: "Sub-15" })).toHaveCount(0);
+
+  const outsiderContext = await browser.newContext();
+  const outsiderPage = await outsiderContext.newPage();
+  await registerOrganizer(outsiderPage, outsiderEmail, outsiderPassword);
+  await outsiderPage.goto(detailPath as string);
+  await expect(
+    outsiderPage.getByRole("heading", { name: "Esta página não existe" }),
+  ).toBeVisible();
+  await outsiderContext.close();
+  await collaboratorContext.close();
+  expect(directBackendRequests).toEqual([]);
+  expect(championshipId).toMatch(/^[0-9a-f-]{36}$/i);
 });

@@ -133,7 +133,7 @@ describe("organizer collaboration components", () => {
     expect(html).not.toMatch(/<input[^>]+type="password"/i);
   });
 
-  it("presents only the supported collaborator permission and requires a justification", () => {
+  it("presents independent championship, category and team permissions", () => {
     const html = renderToStaticMarkup(
       <PermissionForm
         championshipId={championship.id}
@@ -146,6 +146,10 @@ describe("organizer collaboration components", () => {
     );
     expect(html).toContain('name="editChampionship"');
     expect(html).toContain("Editar informações do campeonato");
+    expect(html).toContain('name="manageCategories"');
+    expect(html).toContain("Gerenciar categorias");
+    expect(html).toContain('name="manageTeams"');
+    expect(html).toContain("Gerenciar equipes");
     expect(html).toContain('name="justification"');
     expect(html).toContain('required=""');
     expect(html).toContain("0 / 500");

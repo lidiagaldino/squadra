@@ -1,11 +1,14 @@
 "use client";
 
 import { Check, Copy } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 export function CopySquadraIdentifier({ identifier }: { identifier: string }) {
   const [feedback, setFeedback] = useState<"copied" | "failed" | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => setHydrated(true), []);
 
   async function copyIdentifier() {
     try {
@@ -23,6 +26,7 @@ export function CopySquadraIdentifier({ identifier }: { identifier: string }) {
       <Button
         className="min-h-11 w-full justify-start"
         onClick={copyIdentifier}
+        data-hydrated={hydrated}
         type="button"
         variant="outline"
       >
