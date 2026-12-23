@@ -4,6 +4,8 @@ set -eu
 repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 compose_project="squadra-e2e-$$"
 e2e_run_id="$$"
+export SQUADRA_E2E_UID="$(id -u)"
+export SQUADRA_E2E_GID="$(id -g)"
 compose_file="$repository_root/compose.e2e.yaml"
 export SQUADRA_E2E_COMPOSE_PROJECT="$compose_project"
 export SQUADRA_E2E_COMPOSE_FILE="$compose_file"

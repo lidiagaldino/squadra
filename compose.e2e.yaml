@@ -38,6 +38,7 @@ services:
 
   otel-collector:
     image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0
+    user: "${SQUADRA_E2E_UID:-10001}:${SQUADRA_E2E_GID:-10001}"
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
     environment:
       SQUADRA_E2E_OTEL_HTPASSWD_ENTRY: ${SQUADRA_E2E_OTEL_HTPASSWD_ENTRY:-}
