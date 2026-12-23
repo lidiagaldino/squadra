@@ -65,7 +65,7 @@ variable "billing_account_id" {
 }
 
 variable "monthly_budget_alert_usd" {
-  description = "Proposed alert amount; USD 5 remains subject to owner confirmation."
+  description = "Owner-approved monthly staging alert amount; this does not cap spending."
   type        = number
   default     = 5
 }

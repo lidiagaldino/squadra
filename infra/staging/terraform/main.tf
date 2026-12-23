@@ -56,21 +56,29 @@ resource "google_artifact_registry_repository" "staging" {
 resource "google_service_account" "web" {
   account_id   = "squadra-web-staging"
   display_name = "Squadra staging Next.js runtime"
+
+  depends_on = [google_project_service.required]
 }
 
 resource "google_service_account" "api" {
   account_id   = "squadra-api-staging"
   display_name = "Squadra staging Quarkus runtime"
+
+  depends_on = [google_project_service.required]
 }
 
 resource "google_service_account" "migration" {
   account_id   = "squadra-migrate-staging"
   display_name = "Squadra one-shot Flyway migration job"
+
+  depends_on = [google_project_service.required]
 }
 
 resource "google_service_account" "deployer" {
   account_id   = "squadra-deployer-staging"
   display_name = "GitHub Actions staging deployment via WIF"
+
+  depends_on = [google_project_service.required]
 }
 
 resource "google_iam_workload_identity_pool" "github" {
@@ -114,29 +122,6 @@ resource "google_project_iam_member" "deployer_run_developer" {
   project = var.project_id
   role    = "roles/run.developer"
   member  = "serviceAccount:${google_service_account.deployer.email}"
-}
-
-# Cloud Run Developer intentionally cannot change service IAM policies. The
-# deployer needs that one permission to bind the web runtime identity to the
-# API service; no project-wide Cloud Run Admin grant is needed.
-resource "google_project_iam_custom_role" "deployer_service_iam" {
-  role_id     = "squadraStagingServiceIam"
-  title       = "Squadra staging service IAM binding"
-  description = "Allows the staging deployer to bind the web runtime identity to the API service."
-  permissions = ["run.services.setIamPolicy"]
-  stage       = "GA"
-}
-
-resource "google_project_iam_member" "deployer_service_iam" {
-  project = var.project_id
-  role    = google_project_iam_custom_role.deployer_service_iam.name
-  member  = "serviceAccount:${google_service_account.deployer.email}"
-
-  condition {
-    title       = "staging_api_invoker_binding_only"
-    description = "Limit service IAM policy changes to the staging API service."
-    expression  = "resource.name.endsWith('/services/squadra-api-staging')"
-  }
 }
 
 resource "google_project_iam_member" "deployer_service_usage" {
@@ -196,7 +181,7 @@ resource "google_billing_budget" "staging" {
   billing_account = var.billing_account_id
   display_name    = "Squadra staging budget alert (not a spending cap)"
   budget_filter {
-    projects = ["projects/${var.project_id}"]
+    projects = ["projects/${data.google_project.staging.number}"]
   }
   amount {
     specified_amount {
@@ -224,4 +209,6 @@ resource "google_billing_budget" "staging" {
       error_message = "The budget alert amount must be greater than zero."
     }
   }
+
+  depends_on = [google_project_service.required]
 }

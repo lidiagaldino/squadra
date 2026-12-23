@@ -7,6 +7,11 @@ on:
         description: Full commit SHA on main. Deployment is rejected unless it matches this run.
         required: true
         type: string
+      iam_bootstrap:
+        description: Deploy the initial API and web services privately before service-level IAM grants.
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -64,6 +69,7 @@ jobs:
       AUTH0_ISSUER: ${{ vars.AUTH0_ISSUER }}
       AUTH0_AUDIENCE: ${{ vars.AUTH0_AUDIENCE }}
       STAGING_WEB_BASE_URL: ${{ vars.STAGING_WEB_BASE_URL }}
+      IAM_BOOTSTRAP: ${{ inputs.iam_bootstrap }}
       AUTH0_CLIENT_SECRET_VERSION: ${{ vars.AUTH0_CLIENT_SECRET_VERSION }}
       AUTH0_SESSION_SECRET_VERSION: ${{ vars.AUTH0_SESSION_SECRET_VERSION }}
       DB_REACTIVE_URL: ${{ vars.SUPABASE_REACTIVE_URL }}
@@ -211,6 +217,27 @@ jobs:
               | python3 -c 'import json,os,sys; policy=json.load(sys.stdin); bindings=policy.get("bindings", []); all_members=[m for b in bindings for m in b.get("members", [])]; invokers=[m for b in bindings if b.get("role")=="roles/run.invoker" for m in b.get("members", [])]; expected="serviceAccount:"+os.environ["WEB_RUNTIME_SERVICE_ACCOUNT"]; assert "allUsers" not in all_members and "allAuthenticatedUsers" not in all_members, "Refusing deployment: API currently has a public IAM binding"; assert set(invokers).issubset({expected}), "Refusing deployment: API has an unexpected invoker identity"'
           fi
 
+      - name: Capture the currently serving revisions for rollback
+        id: previous
+        run: |
+          set -euo pipefail
+          api_revision="$(gcloud run services describe squadra-api-staging --region "$REGION" --format='value(status.traffic[0].revisionName)' 2>/dev/null || true)"
+          web_revision="$(gcloud run services describe squadra-web-staging --region "$REGION" --format='value(status.traffic[0].revisionName)' 2>/dev/null || true)"
+          printf 'api_revision=%s\n' "$api_revision" >> "$GITHUB_OUTPUT"
+          printf 'web_revision=%s\n' "$web_revision" >> "$GITHUB_OUTPUT"
+
+      - name: Require private service bootstrap before first serving revisions
+        if: ${{ inputs.iam_bootstrap }}
+        env:
+          PREVIOUS_API_REVISION: ${{ steps.previous.outputs.api_revision }}
+          PREVIOUS_WEB_REVISION: ${{ steps.previous.outputs.web_revision }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$PREVIOUS_API_REVISION" || -n "$PREVIOUS_WEB_REVISION" ]]; then
+            echo "The IAM bootstrap input is only for services without a serving revision." >&2
+            exit 1
+          fi
+
       - name: Push immutable images and record digests
         id: images
         env:
@@ -232,15 +259,6 @@ jobs:
           [[ "$web_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           printf 'api_image=%s@%s\n' "${api_image%:*}" "$api_digest" >> "$GITHUB_OUTPUT"
           printf 'web_image=%s@%s\n' "${web_image%:*}" "$web_digest" >> "$GITHUB_OUTPUT"
-
-      - name: Capture the currently serving revisions for rollback
-        id: previous
-        run: |
-          set -euo pipefail
-          api_revision="$(gcloud run services describe squadra-api-staging --region "$REGION" --format='value(status.traffic[0].revisionName)' 2>/dev/null || true)"
-          web_revision="$(gcloud run services describe squadra-web-staging --region "$REGION" --format='value(status.traffic[0].revisionName)' 2>/dev/null || true)"
-          printf 'api_revision=%s\n' "$api_revision" >> "$GITHUB_OUTPUT"
-          printf 'web_revision=%s\n' "$web_revision" >> "$GITHUB_OUTPUT"
 
       - name: Run controlled one-shot Flyway migration job
         env:
@@ -280,11 +298,13 @@ jobs:
             --set-secrets="DB_PASSWORD=db-runtime-password:${DB_RUNTIME_PASSWORD_VERSION}" \
             --quiet
 
-          gcloud run services add-iam-policy-binding squadra-api-staging \
-            --region "$REGION" \
-            --member="serviceAccount:${WEB_RUNTIME_SERVICE_ACCOUNT}" \
-            --role=roles/run.invoker \
-            --quiet
+          if [[ "$IAM_BOOTSTRAP" != "true" ]]; then
+            gcloud run services add-iam-policy-binding squadra-api-staging \
+              --region "$REGION" \
+              --member="serviceAccount:${WEB_RUNTIME_SERVICE_ACCOUNT}" \
+              --role=roles/run.invoker \
+              --quiet
+          fi
 
           api_url="$(gcloud run services describe squadra-api-staging --region "$REGION" --format='value(status.url)')"
           expected_api_url="https://squadra-api-staging-${PROJECT_NUMBER}.${REGION}.run.app"
@@ -298,7 +318,7 @@ jobs:
         run: |
           set -euo pipefail
           gcloud run services get-iam-policy squadra-api-staging --region "$REGION" --format=json \
-            | python3 -c 'import json,os,sys; policy=json.load(sys.stdin); bindings=policy.get("bindings", []); all_members=[m for b in bindings for m in b.get("members", [])]; invokers=[m for b in bindings if b.get("role")=="roles/run.invoker" for m in b.get("members", [])]; expected="serviceAccount:"+os.environ["WEB_RUNTIME_SERVICE_ACCOUNT"]; assert "allUsers" not in all_members and "allAuthenticatedUsers" not in all_members, "API must not have a public IAM binding"; assert invokers == [expected], "API invoker must be limited to the web runtime service account"'
+            | python3 -c 'import json,os,sys; policy=json.load(sys.stdin); bindings=policy.get("bindings", []); all_members=[m for b in bindings for m in b.get("members", [])]; invokers=[m for b in bindings if b.get("role")=="roles/run.invoker" for m in b.get("members", [])]; expected="serviceAccount:"+os.environ["WEB_RUNTIME_SERVICE_ACCOUNT"]; bootstrap=os.environ["IAM_BOOTSTRAP"]=="true"; allowed=(invokers in ([], [expected])) if bootstrap else invokers == [expected]; assert "allUsers" not in all_members and "allAuthenticatedUsers" not in all_members, "API must not have a public IAM binding"; assert allowed, "API invoker must be limited to the web runtime service account"'
 
       - name: Deploy frontend with server-only API/IAM settings
         id: web-deploy
@@ -307,11 +327,16 @@ jobs:
           API_URL: ${{ steps.api-deploy.outputs.api_url }}
         run: |
           set -euo pipefail
+          if [[ "$IAM_BOOTSTRAP" == "true" ]]; then
+            web_iam_args=(--no-allow-unauthenticated)
+          else
+            web_iam_args=(--allow-unauthenticated)
+          fi
           gcloud run deploy squadra-web-staging \
             --image "$WEB_IMAGE" \
             --region "$REGION" \
             --platform managed \
-            --allow-unauthenticated \
+            "${web_iam_args[@]}" \
             --service-account "$WEB_RUNTIME_SERVICE_ACCOUNT" \
             --port 8080 \
             --cpu 1 --memory 512Mi --min 0 --max 2 \
@@ -341,6 +366,17 @@ jobs:
             echo "Cloud Run IAM did not reject the unauthenticated direct API request before Quarkus." >&2
             exit 1
           }
+          if [[ "$IAM_BOOTSTRAP" == "true" ]]; then
+            gcloud run services get-iam-policy squadra-web-staging --region "$REGION" --format=json \
+              | python3 -c 'import json,sys; policy=json.load(sys.stdin); invokers=[member for binding in policy.get("bindings", []) if binding.get("role")=="roles/run.invoker" for member in binding.get("members", [])]; assert "allUsers" not in invokers and "allAuthenticatedUsers" not in invokers, "Bootstrap web service must remain private"'
+            web_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$WEB_URL/")"
+            [[ "$web_status" == "403" ]] || {
+              echo "Initial web deployment must remain private until Auth0 restrictions and service IAM are configured." >&2
+              exit 1
+            }
+            echo "Initial API and web services are deployed with unauthenticated access rejected."
+            exit 0
+          fi
           web_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$WEB_URL/")"
           test "$web_status" = "200"
           bff_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
@@ -353,18 +389,52 @@ jobs:
           test "$identity_status" = "401"
 
       - name: Roll back traffic on failed readiness checks
-        if: ${{ failure() && steps.previous.outputs.api_revision != '' }}
+        if: ${{ failure() && (steps.previous.outputs.api_revision != '' || steps.previous.outputs.web_revision != '') }}
         env:
           PREVIOUS_API_REVISION: ${{ steps.previous.outputs.api_revision }}
           PREVIOUS_WEB_REVISION: ${{ steps.previous.outputs.web_revision }}
         run: |
           set -euo pipefail
-          gcloud run services update-traffic squadra-api-staging \
-            --region "$REGION" --to-revisions "${PREVIOUS_API_REVISION}=100"
+          if [ -n "$PREVIOUS_API_REVISION" ]; then
+            gcloud run services update-traffic squadra-api-staging \
+              --region "$REGION" --to-revisions "${PREVIOUS_API_REVISION}=100"
+          fi
           if [ -n "$PREVIOUS_WEB_REVISION" ]; then
             gcloud run services update-traffic squadra-web-staging \
               --region "$REGION" --to-revisions "${PREVIOUS_WEB_REVISION}=100"
           fi
+
+      - name: Restrict public access after failed initial web deployment
+        if: ${{ failure() && steps.previous.outputs.web_revision == '' && steps.web-deploy.outcome != 'skipped' }}
+        run: |
+          set -euo pipefail
+          if ! gcloud run services describe squadra-web-staging --region "$REGION" >/dev/null 2>&1; then
+            echo "No initial web service exists to restrict."
+            exit 0
+          fi
+
+          for member in allUsers allAuthenticatedUsers; do
+            if gcloud run services get-iam-policy squadra-web-staging --region "$REGION" --format=json \
+              | python3 -c 'import json,sys; policy=json.load(sys.stdin); sys.exit(0 if any(binding.get("role") == "roles/run.invoker" and sys.argv[1] in binding.get("members", []) for binding in policy.get("bindings", [])) else 1)' "$member"; then
+              gcloud run services remove-iam-policy-binding squadra-web-staging \
+                --region "$REGION" --member="$member" --role=roles/run.invoker --quiet
+            fi
+          done
+
+          gcloud run services get-iam-policy squadra-web-staging --region "$REGION" --format=json \
+            | python3 -c 'import json,sys; policy=json.load(sys.stdin); invokers=[member for binding in policy.get("bindings", []) if binding.get("role") == "roles/run.invoker" for member in binding.get("members", [])]; assert "allUsers" not in invokers and "allAuthenticatedUsers" not in invokers, "Public web invoker binding remains after cleanup"'
+
+          web_url="$(gcloud run services describe squadra-web-staging --region "$REGION" --format='value(status.url)')"
+          for ((attempt = 0; attempt < 12; attempt++)); do
+            status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$web_url/" || true)"
+            if [[ "$status" == "403" ]]; then
+              echo "Unauthenticated access to the failed initial web deployment is rejected."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Failed to confirm unauthenticated access is rejected after removing public web invokers." >&2
+          exit 1
 
       - name: Record image digests and source revision
         if: always()
