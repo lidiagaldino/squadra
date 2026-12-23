@@ -240,6 +240,9 @@ test("isolated k6 baseline covers authenticated reads and one UI write", async (
       `0:${teamId}`,
       ...profileTeams.map(({ id, size }) => `${size}:${id}`),
     ].join(",");
+    await page.goto("/auth/logout");
+    await login(page);
+    await readCookie();
     runK6("roster-profile", profileTeamIds);
 
     if (!profileOnly) {
