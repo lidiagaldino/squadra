@@ -1778,7 +1778,7 @@ test("collector outage does not block championship, category and team writes and
         const output = controlDisposableService(
           "logs",
           "--no-color",
-          "--tail=2000",
+          "--since=60s",
           "otel-collector",
         );
         return (
@@ -1793,6 +1793,7 @@ test("collector outage does not block championship, category and team writes and
   const collectorOutput = controlDisposableService(
     "logs",
     "--no-color",
+    "--since=60s",
     "otel-collector",
   );
   expect(collectorOutput).toMatch(/"spans"\s*:\s*[1-9]\d*/i);
@@ -1817,7 +1818,7 @@ test("distributed traces correlate Next.js, Quarkus and PostgreSQL spans", async
     controlDisposableService(
       "logs",
       "--no-color",
-      "--tail=2000",
+      "--since=60s",
       "otel-collector",
     ),
   );
@@ -1840,7 +1841,7 @@ test("distributed traces correlate Next.js, Quarkus and PostgreSQL spans", async
         const output = controlDisposableService(
           "logs",
           "--no-color",
-          "--tail=2000",
+          "--since=60s",
           "otel-collector",
         );
         const newSpans = parseCollectorSpans(output).filter(
@@ -2896,7 +2897,9 @@ test("I04.4 roster UI supports category rules, shirts, transfer and history", as
     await page.getByLabel(/Nome da equipe/).fill(name);
     await page.getByLabel("Justificativa *").fill(`Cadastrar ${name}`);
     await page.getByRole("button", { name: "Criar equipe" }).click();
-    await expect(page.getByRole("status")).toContainText("Equipe cadastrada.");
+    await expect(
+      page.getByRole("status").filter({ hasText: "Equipe cadastrada." }),
+    ).toContainText("Equipe cadastrada.");
     await page.getByRole("link", { name: "Ver equipes" }).click();
     const rosterHref = await page
       .getByRole("link", { name, exact: true })

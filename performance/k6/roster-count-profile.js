@@ -38,10 +38,16 @@ const errorsBySize = new Map(
   ]),
 );
 const statusBySize = new Map(
-  teamSizes.map(({ size }) => [size, new Trend(`roster_profile_status_size_${size}`)]),
+  teamSizes.map(({ size }) => [
+    size,
+    new Trend(`roster_profile_status_size_${size}`),
+  ]),
 );
 const durationBySize = new Map(
-  teamSizes.map(({ size }) => [size, new Trend(`roster_profile_ms_size_${size}`, true)]),
+  teamSizes.map(({ size }) => [
+    size,
+    new Trend(`roster_profile_ms_size_${size}`, true),
+  ]),
 );
 
 export const options = {
@@ -81,7 +87,7 @@ export default function () {
   });
   if (!ok) {
     console.error(
-      `Roster profile read failed; size=${target.size}; status=${response.status}; marker=${response.body.includes("Elenco atual")}; genericError=${response.body.includes("Não foi possível carregar o elenco")}; forbidden=${response.body.includes("Acesso negado")}`,
+      `Roster profile read failed; size=${target.size}; status=${response.status}; bytes=${response.body.length}; html=${response.body.includes("<html")}; marker=${response.body.includes("Elenco atual")}; genericError=${response.body.includes("Não foi possível carregar o elenco")}; forbidden=${response.body.includes("Acesso negado")}; login=${response.body.includes("Entrar com Auth0")}; notFound=${response.body.includes("Esta página não existe")}; nextError=${response.body.includes("Application error")}`,
     );
   }
   errors.add(!ok, { roster_size: String(target.size) });
