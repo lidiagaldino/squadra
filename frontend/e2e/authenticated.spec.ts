@@ -285,10 +285,8 @@ async function openAccountAndReadIdentifier(page: Page, width: number) {
   const details = page.locator(
     width < 1024 ? "header details.user-menu" : "aside details.user-menu",
   );
+  await expect(details.locator('button[data-hydrated="true"]')).toHaveCount(1);
   await details.locator("summary").click();
-  await expect(
-    details.getByRole("button", { name: "Copiar identificador" }),
-  ).toHaveAttribute("data-hydrated", "true");
   const identifier = (
     await details.locator("fieldset code").textContent()
   )?.trim();
@@ -1997,6 +1995,7 @@ test("team administration uses real categories, counts and independent permissio
 
   async function createCategory(name: string) {
     await page.goto(`${detailPath}/categories/new`);
+    await expect(page.locator("form")).toHaveAttribute("data-hydrated", "true");
     await page.getByLabel("Nome da categoria").fill(name);
     await page.getByLabel("Justificativa *").fill(`Criar ${name}`);
     await page.getByRole("button", { name: "Criar categoria" }).click();
@@ -2555,6 +2554,7 @@ test("athlete registration, duplicate confirmation and MANAGE_ATHLETES use real 
   await expect(page).toHaveURL(
     new RegExp(`${detailsPath}/collaborators/${collaboratorId}/permissions$`),
   );
+  await expect(page.locator("form")).toHaveAttribute("data-hydrated", "true");
   const manageAthletes = page.getByRole("checkbox", {
     name: /Gerenciar atletas e elencos/,
   });
@@ -2877,6 +2877,7 @@ test("I04.4 roster UI supports category rules, shirts, transfer and history", as
 
   async function createCategory(name: string) {
     await page.goto(`${detailsPath}/categories/new`);
+    await expect(page.locator("form")).toHaveAttribute("data-hydrated", "true");
     await page.getByLabel("Nome da categoria").fill(name);
     await page.getByLabel("Justificativa *").fill(`Criar categoria ${name}`);
     await page.getByRole("button", { name: "Criar categoria" }).click();
@@ -2891,6 +2892,7 @@ test("I04.4 roster UI supports category rules, shirts, transfer and history", as
 
   async function createTeam(categoryId: string, name: string) {
     await page.goto(`${teamsPath}/new?categoryId=${categoryId}`);
+    await expect(page.locator("form")).toHaveAttribute("data-hydrated", "true");
     await page.getByLabel(/Nome da equipe/).fill(name);
     await page.getByLabel("Justificativa *").fill(`Cadastrar ${name}`);
     await page.getByRole("button", { name: "Criar equipe" }).click();

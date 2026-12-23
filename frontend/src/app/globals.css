@@ -119,6 +119,12 @@
     @apply scroll-smooth font-sans;
   }
 
+  @media (max-width: 1023px) {
+    html {
+      scroll-padding-block-end: 8rem;
+    }
+  }
+
   body {
     @apply min-h-screen bg-background text-foreground antialiased;
   }

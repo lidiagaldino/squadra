@@ -51,7 +51,12 @@ export function PermissionForm({
   );
   const [justification, setJustification] = useState("");
   const [reviewedConflict, setReviewedConflict] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const conflict = state.kind === "conflict";
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
 
   useEffect(() => {
     if (state.kind === "saved") {
@@ -200,6 +205,7 @@ export function PermissionForm({
       <form
         action={formAction}
         className="space-y-5 rounded-lg border border-border bg-surface-container-lowest p-4 sm:p-6"
+        data-hydrated={hydrated}
       >
         <input name="version" type="hidden" value={version} />
         <fieldset className="space-y-3">

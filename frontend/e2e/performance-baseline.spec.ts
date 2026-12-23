@@ -8,9 +8,20 @@ import { expect, type Page, test } from "@playwright/test";
 async function login(page: Page) {
   await page.goto("/login");
   await page.getByRole("link", { name: "Entrar com Auth0" }).click();
-  await page.locator("#username").fill("organizer-a@squadra.test");
-  await page.locator("#password").fill("SquadraE2e!2026Alpha");
-  await page.locator("#kc-login").click();
+  const username = page.getByRole("textbox", { name: "Username or email" });
+  const authStep = await Promise.race([
+    username
+      .waitFor({ state: "visible", timeout: 15_000 })
+      .then(() => "credentials"),
+    page.waitForURL(/\/dashboard$/u, { timeout: 15_000 }).then(() => "session"),
+  ]);
+  if (authStep === "credentials") {
+    await username.fill("organizer-a@squadra.test");
+    await page
+      .getByRole("textbox", { name: "Password" })
+      .fill("SquadraE2e!2026Alpha");
+    await page.getByRole("button", { name: "Sign In" }).click();
+  }
   await expect(page).toHaveURL(/\/dashboard$/u);
 }
 
@@ -49,6 +60,7 @@ test("isolated k6 baseline covers authenticated reads and one UI write", async (
 
   const categoryName = `Sub-15 ${suffix}`;
   await page.goto(`${detailsPath}/categories/new`);
+  await expect(page.locator("form")).toHaveAttribute("data-hydrated", "true");
   await page.getByLabel("Nome da categoria").fill(categoryName);
   await page.getByLabel("Justificativa *").fill("Cadastro sintético k6 local");
   await page.getByRole("button", { name: "Criar categoria" }).click();
@@ -66,6 +78,7 @@ test("isolated k6 baseline covers authenticated reads and one UI write", async (
 
   const teamName = `Panteras ${suffix}`;
   await page.goto(`${detailsPath}/teams/new?categoryId=${categoryId}`);
+  await expect(page.locator("form")).toHaveAttribute("data-hydrated", "true");
   await page.getByLabel(/Nome da equipe/u).fill(teamName);
   await page.getByLabel("Justificativa *").fill("Cadastro sintético k6 local");
   await page.getByRole("button", { name: "Criar equipe" }).click();

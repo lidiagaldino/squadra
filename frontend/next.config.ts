@@ -6,10 +6,7 @@ const e2eRunId = (process.env.SQUADRA_E2E_RUN_ID ?? String(process.pid))
   .slice(0, 64);
 
 const nextConfig: NextConfig = {
-  allowedDevOrigins:
-    process.env.SQUADRA_PERF_K6 === "true"
-      ? ["host.docker.internal"]
-      : undefined,
+  allowedDevOrigins: ["127.0.0.1", "host.docker.internal"],
   distDir:
     process.env.SQUADRA_E2E === "true"
       ? `.next-e2e-${e2eRunId || "local"}`

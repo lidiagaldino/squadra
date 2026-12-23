@@ -110,7 +110,7 @@ export default defineConfig({
       },
     },
     {
-      command: `pnpm dev --hostname 127.0.0.1 --port ${webPort}`,
+      command: `pnpm dev --hostname 0.0.0.0 --port ${webPort}`,
       url: baseURL,
       timeout: 180_000,
       reuseExistingServer: false,
