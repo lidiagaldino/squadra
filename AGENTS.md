@@ -53,7 +53,11 @@ Escolha o menor modo que cubra o risco e registre-o brevemente no plano. O padr�
 - Execute verificação backend completa com PostgreSQL real e JaCoCo, validação frontend completa (lint, typecheck, testes/cobertura e build), regressão Playwright completa, axe e responsividade, ArchUnit/Spotless, scans de dependências e segredos, validação de observabilidade e infraestrutura quando aplicável.
 - Rode typecheck e build frontend em sequência quando os dois gerarem tipos/artefatos Next.js. Faça E2E em ambiente isolado.
 
-Nenhum modo reduz regras de CI/release: backend mantém JaCoCo de linhas ≥80%, e gates de segurança, arquitetura e testes configurados permanecem obrigatórios no CI. Teste direcionado local não prova um gate completo. FULL é obrigatório antes de declarar incremento fechado ou release pronto. Teste conhecido falho exige investigação e correção; não o esconda com retries, skip ou assertions mais fracas.
+CI obrigatório de desenvolvimento mantém backend compile/teste, JaCoCo ≥80% de linhas, Spotless e ArchUnit; frontend lint, typecheck, testes unitários e build de produção; e Gitleaks. PRs para `main` são o único gatilho de CI para branches de feature; push em branch de feature não duplica execução. Runs obsoletos da mesma branch/PR são cancelados e Maven/pnpm usam cache.
+
+Playwright/axe, k6, OSV, Trivy/SBOM, integração de observabilidade e resiliência/fault injection ficam em workflows independentes `workflow_dispatch`. Seus resultados não bloqueiam merge de feature e não representam prontidão de produção. Validação de segurança e release continua obrigatória para qualquer implantação de produção. O deploy sintético de staging mantém os controles Auth0, IAM, Secret Manager e a policy das duas exceções aprovadas, limitadas a staging sintética e aos seus prazos.
+
+Teste direcionado local não prova um gate completo. FULL é obrigatório antes de declarar incremento fechado ou release pronto. Teste conhecido falho exige investigação e correção; não o esconda com retries, skip ou assertions mais fracas.
 
 ## Eficiência e paralelismo
 - Reuse Maven/pnpm caches e builds incrementais quando seguros. Preserve cache de camadas Docker mantendo manifests/lockfiles antes do código-fonte; use cache mounts de build apenas se já suportados. Não use `clean` como padrão FAST/STANDARD; use-o no FULL ou quando investigar estado incremental. Offline Maven só é válido quando as dependências necessárias já estão no cache; reporte bloqueio de rede separadamente e não confunda isso com scan de segurança.
