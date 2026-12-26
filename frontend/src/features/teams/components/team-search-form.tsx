@@ -2,7 +2,7 @@
 
 import { Filter, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import type { ChampionshipCategory } from "@/features/categories/types";
 import { validateTeamQuery } from "@/features/teams/validation";
 
@@ -22,6 +22,12 @@ export function TeamSearchForm({
   const [selectedCategory, setSelectedCategory] = useState(categoryId ?? "");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    setValue(query ?? "");
+    setSelectedCategory(categoryId ?? "");
+    setError(null);
+  }, [query, categoryId]);
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -942,8 +942,14 @@ test("category administration uses championship permissions and real backend dat
   await expect(
     page.getByText("Convite enviado", { exact: true }),
   ).toBeVisible();
+  await page.getByRole("link", { name: "Voltar para organizadoras" }).click();
+  await expect(page).toHaveURL(`${detailPath}/collaborators`);
 
-  await recipientPage.goto("/dashboard");
+  await recipientPage.goto("/auth/logout");
+  await login(recipientPage, {
+    email: recipientEmail,
+    password: recipientPassword,
+  });
   await expect(recipientPage.getByText(championshipName)).toBeVisible();
   await recipientPage.getByRole("link", { name: "Ver convite" }).click();
   await recipientPage.getByRole("button", { name: "Aceitar convite" }).click();
@@ -962,7 +968,6 @@ test("category administration uses championship permissions and real backend dat
     recipientPage.getByText("Acesso somente para leitura", { exact: true }),
   ).toBeVisible();
 
-  await page.goto(`${detailPath}/collaborators`);
   const recipientCard = page
     .locator('[data-slot="card"]')
     .filter({ hasText: recipientUserId });
@@ -1795,10 +1800,11 @@ test("collector outage does not block championship, category and team writes and
         return (
           output.includes("squadra.upstream.requests") &&
           output.includes("http.server.requests") &&
-          output.includes("jvm.memory.used")
+          output.includes("jvm.memory.used") &&
+          parseCollectorSpans(output).length > 0
         );
       },
-      { timeout: 20_000, intervals: [500, 1_000, 2_000] },
+      { timeout: 30_000, intervals: [500, 1_000, 2_000] },
     )
     .toBe(true);
   const collectorOutput = controlDisposableService(
@@ -2142,6 +2148,14 @@ test("team administration uses real categories, counts and independent permissio
     1,
   );
   await page.getByRole("link", { name: "Limpar filtros" }).click();
+  await expect(page).toHaveURL(teamsPath);
+  await expect(
+    page.getByRole("searchbox", { name: "Buscar equipe" }),
+  ).toHaveValue("");
+  await expect(page.getByLabel("Filtrar por categoria")).toHaveValue("");
+  await expect(page.getByRole("heading", { name: "Panteras FC" })).toHaveCount(
+    2,
+  );
 
   const firstTeamRow = page
     .locator('[aria-label="Lista de equipes"] li')

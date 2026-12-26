@@ -94,7 +94,7 @@ export function TeamRemovalDialog({
           Remover
         </button>
       </div>
-      <details className="relative ml-auto w-fit lg:hidden">
+      <details className="relative ml-auto w-fit open:z-40 lg:hidden">
         <summary
           aria-label={`Ações da equipe ${team.name}`}
           className="flex size-11 scroll-mb-32 cursor-pointer list-none items-center justify-center rounded-lg border border-outline-variant text-on-surface hover:bg-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden"
