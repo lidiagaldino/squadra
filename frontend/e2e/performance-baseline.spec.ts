@@ -144,8 +144,17 @@ test("isolated k6 baseline covers authenticated reads and one UI write", async (
           .map((line) => line.trim())
           .filter((line) => line.startsWith("Roster profile read failed;"))
           .slice(0, 10);
+        const browserDiagnostics = output
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) =>
+            /(?:level=error|error:|failed to|could not|chromium|browser|process with PID|signal|trace\/breakpoint)/iu.test(
+              line,
+            ),
+          )
+          .slice(-20);
         throw new Error(
-          `The isolated k6 ${scenario} baseline failed.\n${summary.join("\n")}\n${readFailures.join("\n")}`,
+          `The isolated k6 ${scenario} baseline failed.\n${summary.join("\n")}\n${readFailures.join("\n")}\n${browserDiagnostics.join("\n")}`,
         );
       }
       const summary = printK6Summary(output, scenario);

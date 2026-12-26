@@ -18,9 +18,20 @@ const mailpitUrl = `http://127.0.0.1:${process.env.SQUADRA_E2E_MAILPIT_PORT ?? "
 async function login(page: Page, credentials = organizerA) {
   await page.goto("/login");
   await page.getByRole("link", { name: "Entrar com Auth0" }).click();
-  await page.locator("#username").fill(credentials.email);
-  await page.locator("#password").fill(credentials.password);
-  await page.locator("#kc-login").click();
+  const username = page.locator("#username");
+  const authenticationStep = await Promise.race([
+    username
+      .waitFor({ state: "visible", timeout: 15_000 })
+      .then(() => "credentials" as const),
+    page
+      .waitForURL(/\/dashboard$/u, { timeout: 15_000 })
+      .then(() => "session" as const),
+  ]);
+  if (authenticationStep === "credentials") {
+    await username.fill(credentials.email);
+    await page.locator("#password").fill(credentials.password);
+    await page.locator("#kc-login").click();
+  }
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(
     page.getByRole("heading", { name: "Meus campeonatos" }).first(),

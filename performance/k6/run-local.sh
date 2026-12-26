@@ -51,4 +51,8 @@ docker run --rm \
   -e "ROSTER_TEAM_IDS=${ROSTER_TEAM_IDS:-}" \
   -e "VUS=${VUS:-5}" \
   -e "DURATION=${DURATION:-30s}" \
+  -e HOME=/tmp \
+  -e TMPDIR=/tmp \
+  -e XDG_CONFIG_HOME=/tmp \
+  -e XDG_CACHE_HOME=/tmp \
   grafana/k6:1.8.3-with-browser run "/scripts/$script"
