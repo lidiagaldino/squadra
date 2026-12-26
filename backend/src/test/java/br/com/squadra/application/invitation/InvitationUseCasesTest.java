@@ -8,10 +8,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import br.com.squadra.application.championship.ChampionshipNotFoundException;
 import br.com.squadra.application.championship.InsufficientChampionshipPermissionException;
 import br.com.squadra.application.championship.LocalIdentityNotProvisionedException;
-import br.com.squadra.application.user.AuthenticatedIdentity;
-import br.com.squadra.application.user.CurrentIdentityProvider;
-import br.com.squadra.application.user.ReactiveUnitOfWork;
-import br.com.squadra.application.user.UserRepository;
+import br.com.squadra.application.invitation.command.ChangeChampionshipInvitation;
+import br.com.squadra.application.invitation.command.CreateChampionshipInvitation;
+import br.com.squadra.application.invitation.port.ChampionshipInvitationRepository;
+import br.com.squadra.application.invitation.query.ListChampionshipInvitations;
+import br.com.squadra.application.invitation.query.ListMyInvitations;
+import br.com.squadra.application.invitation.query.model.ChampionshipInvitationSummary;
+import br.com.squadra.application.invitation.query.model.InvitationCursor;
+import br.com.squadra.application.invitation.query.model.ReceivedInvitationSummary;
+import br.com.squadra.application.transaction.ReactiveUnitOfWork;
+import br.com.squadra.application.user.model.AuthenticatedIdentity;
+import br.com.squadra.application.user.port.CurrentIdentityProvider;
+import br.com.squadra.application.user.port.UserRepository;
 import br.com.squadra.domain.access.AccessAuditAction;
 import br.com.squadra.domain.access.AccessAuditEvent;
 import br.com.squadra.domain.championship.ChampionshipMember;
@@ -371,7 +379,7 @@ class InvitationUseCasesTest {
     }
 
     private final class InMemoryMembers
-        implements br.com.squadra.application.championship.ChampionshipMemberRepository {
+        implements br.com.squadra.application.championship.port.ChampionshipMemberRepository {
       private final Map<String, ChampionshipMember> values = new HashMap<>();
 
       private void add(ChampionshipMember member) {
@@ -403,7 +411,8 @@ class InvitationUseCasesTest {
       public Uni<List<ChampionshipMember>> listByChampionship(
           UUID championshipId,
           int fetchLimit,
-          Optional<br.com.squadra.application.championship.ChampionshipCursor> cursor) {
+          Optional<br.com.squadra.application.championship.member.query.model.ChampionshipCursor>
+              cursor) {
         return Uni.createFrom().item(List.of());
       }
 

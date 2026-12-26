@@ -6,13 +6,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import br.com.squadra.application.user.AuthenticatedIdentity;
+import br.com.squadra.application.transaction.ReactiveUnitOfWork;
 import br.com.squadra.application.user.GetCurrentUser;
 import br.com.squadra.application.user.ProvisionCurrentUser;
-import br.com.squadra.application.user.ProvisionedUser;
-import br.com.squadra.application.user.ReactiveUnitOfWork;
 import br.com.squadra.application.user.UserIdentityConflictException;
-import br.com.squadra.application.user.UserRepository;
+import br.com.squadra.application.user.model.AuthenticatedIdentity;
+import br.com.squadra.application.user.model.ProvisionedUser;
+import br.com.squadra.application.user.port.UserRepository;
 import br.com.squadra.domain.user.User;
 import io.smallrye.mutiny.Uni;
 import java.time.Instant;

@@ -29,6 +29,17 @@ class LayerArchitectureTest {
   }
 
   @Test
+  void infrastructureDoesNotDependOnResources() {
+    noClasses()
+        .that()
+        .resideInAPackage("..infra..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAPackage("..resources..")
+        .check(productionClasses);
+  }
+
+  @Test
   void applicationDoesNotDependOnInfrastructureOrResources() {
     ArchRule rule =
         noClasses()
@@ -49,9 +60,40 @@ class LayerArchitectureTest {
             .resideInAPackage("..domain..")
             .should()
             .dependOnClassesThat()
-            .resideInAnyPackage("io.quarkus..", "io.smallrye..", "io.vertx..", "..infra..")
+            .resideInAnyPackage(
+                "..application..",
+                "..infra..",
+                "..resources..",
+                "io.quarkus..",
+                "io.smallrye..",
+                "io.vertx..",
+                "jakarta..",
+                "org.hibernate..",
+                "com.fasterxml.jackson..")
             .allowEmptyShould(true);
 
     rule.check(productionClasses);
+  }
+
+  @Test
+  void persistenceEntitiesDoNotLeakOutsideInfrastructure() {
+    noClasses()
+        .that()
+        .resideOutsideOfPackage("..infra.persistence..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAPackage("..infra.persistence..entity..")
+        .check(productionClasses);
+  }
+
+  @Test
+  void requestAndResponseContractsDoNotExposePersistenceEntities() {
+    noClasses()
+        .that()
+        .resideInAnyPackage("..resources..request..", "..resources..response..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAPackage("..infra.persistence..entity..")
+        .check(productionClasses);
   }
 }

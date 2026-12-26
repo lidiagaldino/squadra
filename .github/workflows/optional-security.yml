@@ -1,0 +1,133 @@
+name: Optional dependency and image security validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: optional-security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  policy-tests:
+    name: Staging exception policy tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test exact, time-limited staging exceptions
+        run: python3 -m unittest scripts.test_staging_osv_exception -v
+
+  dependencies:
+    name: OSV dependency scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run OSV and evaluate without staging exceptions
+        run: |
+          set +e
+          docker run --rm \
+            -v "$PWD:/src:ro" \
+            -v "$RUNNER_TEMP:/reports" \
+            -w /src \
+            ghcr.io/google/osv-scanner:v2.7.1 scan source \
+            --config=./osv-scanner.toml --data-source=native --recursive \
+            --format=json --output-file=/reports/osv.json /src
+          scanner_status=$?
+          set -e
+          python3 scripts/check_staging_osv_exception.py \
+            --environment ci \
+            --scanner-exit-code "$scanner_status" \
+            --osv-json "$RUNNER_TEMP/osv.json"
+
+      - name: Upload OSV report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: optional-osv-report-${{ github.sha }}
+          path: ${{ runner.temp }}/osv.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  images:
+    name: Trivy image scan and CycloneDX SBOM
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build runtime images for scanning
+        run: |
+          docker build --file backend/Dockerfile.runtime --tag "squadra-api:${GITHUB_SHA}" backend
+          docker build --file frontend/Dockerfile.runtime --tag "squadra-web:${GITHUB_SHA}" frontend
+          docker save --output "$RUNNER_TEMP/api-image.tar" "squadra-api:${GITHUB_SHA}"
+          docker save --output "$RUNNER_TEMP/web-image.tar" "squadra-web:${GITHUB_SHA}"
+
+      - name: Scan API image and generate SBOM
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy-cache"
+          docker run --rm \
+            -v "$RUNNER_TEMP:/reports" \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+            aquasec/trivy:0.77.0 image --input /reports/api-image.tar \
+            --format json --output /reports/api-trivy.json --exit-code 0
+          docker run --rm \
+            -v "$RUNNER_TEMP:/reports" \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+            aquasec/trivy:0.77.0 image --input /reports/api-image.tar \
+            --format cyclonedx --output /reports/api-sbom.cdx.json
+          python3 -m json.tool "$RUNNER_TEMP/api-trivy.json" >/dev/null
+
+      - name: Scan web image and generate SBOM
+        run: |
+          docker run --rm \
+            -v "$RUNNER_TEMP:/reports" \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+            aquasec/trivy:0.77.0 image --input /reports/web-image.tar \
+            --format json --output /reports/web-trivy.json --exit-code 0
+          docker run --rm \
+            -v "$RUNNER_TEMP:/reports" \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+            aquasec/trivy:0.77.0 image --input /reports/web-image.tar \
+            --format cyclonedx --output /reports/web-sbom.cdx.json
+          python3 -m json.tool "$RUNNER_TEMP/web-trivy.json" >/dev/null
+
+      - name: Evaluate findings without staging exceptions
+        run: |
+          python3 scripts/check_staging_osv_exception.py \
+            --environment ci \
+            --trivy-json "$RUNNER_TEMP/api-trivy.json" \
+            --trivy-json "$RUNNER_TEMP/web-trivy.json"
+
+      - name: Upload image scan reports and SBOMs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: optional-trivy-sbom-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/api-trivy.json
+            ${{ runner.temp }}/api-sbom.cdx.json
+            ${{ runner.temp }}/web-trivy.json
+            ${{ runner.temp }}/web-sbom.cdx.json
+          if-no-files-found: ignore
+          retention-days: 14

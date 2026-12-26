@@ -38,11 +38,14 @@ services:
 
   otel-collector:
     image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0
+    user: "${SQUADRA_E2E_UID:-10001}:${SQUADRA_E2E_GID:-10001}"
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    environment:
+      SQUADRA_E2E_OTEL_HTPASSWD_ENTRY: ${SQUADRA_E2E_OTEL_HTPASSWD_ENTRY:-}
     volumes:
-      - ./observability/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - ./observability/otel-collector-e2e.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - ${SQUADRA_E2E_OTEL_CERT_DIR:-/tmp/squadra-e2e-otel-certs}:/etc/otelcol-contrib/certs:ro
     ports:
-      - "127.0.0.1:${SQUADRA_E2E_OTEL_GRPC_PORT:-4321}:4317"
       - "127.0.0.1:${SQUADRA_E2E_OTEL_HTTP_PORT:-4322}:4318"
       - "127.0.0.1:${SQUADRA_E2E_OTEL_HEALTH_PORT:-13135}:13133"
 

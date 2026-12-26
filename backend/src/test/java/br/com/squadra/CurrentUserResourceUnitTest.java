@@ -7,10 +7,10 @@ import static org.mockito.Mockito.when;
 
 import br.com.squadra.application.user.GetCurrentUser;
 import br.com.squadra.application.user.ProvisionCurrentUser;
-import br.com.squadra.application.user.ProvisionedUser;
+import br.com.squadra.application.user.model.ProvisionedUser;
 import br.com.squadra.domain.user.User;
-import br.com.squadra.resources.v1.CurrentUserResource;
-import br.com.squadra.resources.v1.CurrentUserResponse;
+import br.com.squadra.resources.v1.user.resource.CurrentUserResource;
+import br.com.squadra.resources.v1.user.response.CurrentUserResponse;
 import io.smallrye.mutiny.Uni;
 import jakarta.ws.rs.core.Response;
 import java.time.Instant;

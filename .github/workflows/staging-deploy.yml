@@ -1,0 +1,508 @@
+name: Staging deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Full commit SHA on main. Deployment is rejected unless it matches this run.
+        required: true
+        type: string
+      iam_bootstrap:
+        description: Deploy API and web privately before Auth0 restrictions and service-level IAM are configured by an administrator.
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: squadra-staging-deploy
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Validate requested protected revision
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Reject non-main or mismatched revisions
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/main" ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$SOURCE_SHA" == "$GITHUB_SHA" ]]
+
+  quality:
+    name: Validate exact staging revision
+    needs: preflight
+    uses: ./.github/workflows/ci.yml
+    with:
+      prepare_staging_images: true
+
+  deploy:
+    name: Publish, migrate and deploy staging
+    needs: [preflight, quality]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: staging
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
+      REGION: ${{ vars.GCP_REGION }}
+      AR_REPOSITORY: ${{ vars.GCP_ARTIFACT_REPOSITORY }}
+      DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      WEB_RUNTIME_SERVICE_ACCOUNT: ${{ vars.GCP_WEB_RUNTIME_SERVICE_ACCOUNT }}
+      API_RUNTIME_SERVICE_ACCOUNT: ${{ vars.GCP_API_RUNTIME_SERVICE_ACCOUNT }}
+      MIGRATION_SERVICE_ACCOUNT: ${{ vars.GCP_MIGRATION_SERVICE_ACCOUNT }}
+      AUTH0_DOMAIN: ${{ vars.AUTH0_DOMAIN }}
+      AUTH0_CLIENT_ID: ${{ vars.AUTH0_CLIENT_ID }}
+      AUTH0_ISSUER: ${{ vars.AUTH0_ISSUER }}
+      AUTH0_AUDIENCE: ${{ vars.AUTH0_AUDIENCE }}
+      STAGING_WEB_BASE_URL: ${{ vars.STAGING_WEB_BASE_URL }}
+      IAM_BOOTSTRAP: ${{ inputs.iam_bootstrap }}
+      AUTH0_CLIENT_SECRET_VERSION: ${{ vars.AUTH0_CLIENT_SECRET_VERSION }}
+      AUTH0_SESSION_SECRET_VERSION: ${{ vars.AUTH0_SESSION_SECRET_VERSION }}
+      DB_REACTIVE_URL: ${{ vars.SUPABASE_REACTIVE_URL }}
+      DB_JDBC_URL: ${{ vars.SUPABASE_JDBC_URL }}
+      DB_RUNTIME_USERNAME: ${{ vars.SUPABASE_RUNTIME_USERNAME }}
+      DB_MIGRATION_USERNAME: ${{ vars.SUPABASE_MIGRATION_USERNAME }}
+      DB_RUNTIME_PASSWORD_VERSION: ${{ vars.SUPABASE_RUNTIME_PASSWORD_VERSION }}
+      DB_MIGRATION_PASSWORD_VERSION: ${{ vars.SUPABASE_MIGRATION_PASSWORD_VERSION }}
+      STAGING_SECURITY_PRECHECK_ATTESTED: ${{ vars.STAGING_SECURITY_PRECHECK_ATTESTED }}
+      STAGING_SECURITY_PRECHECK_REVIEW_BY: ${{ vars.STAGING_SECURITY_PRECHECK_REVIEW_BY }}
+      WEB_CONCURRENCY: ${{ vars.GCP_WEB_CONCURRENCY || '40' }}
+      API_CONCURRENCY: ${{ vars.GCP_API_CONCURRENCY || '20' }}
+      REQUEST_TIMEOUT_SECONDS: ${{ vars.GCP_REQUEST_TIMEOUT_SECONDS || '60' }}
+
+    steps:
+      - name: Check out the requested source revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Validate protected source revision and configuration
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/main" ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$SOURCE_SHA" == "$GITHUB_SHA" ]]
+          for value in \
+            "$PROJECT_ID" "$PROJECT_NUMBER" "$REGION" "$AR_REPOSITORY" "$DEPLOY_SERVICE_ACCOUNT" \
+            "$WEB_RUNTIME_SERVICE_ACCOUNT" "$API_RUNTIME_SERVICE_ACCOUNT" \
+            "$MIGRATION_SERVICE_ACCOUNT" "$WIF_PROVIDER" "$AUTH0_DOMAIN" \
+            "$AUTH0_CLIENT_ID" "$AUTH0_ISSUER" "$AUTH0_AUDIENCE" "$STAGING_WEB_BASE_URL" \
+            "$AUTH0_CLIENT_SECRET_VERSION" "$AUTH0_SESSION_SECRET_VERSION" \
+            "$DB_REACTIVE_URL" "$DB_JDBC_URL" "$DB_RUNTIME_USERNAME" \
+            "$DB_MIGRATION_USERNAME" "$DB_RUNTIME_PASSWORD_VERSION" \
+            "$DB_MIGRATION_PASSWORD_VERSION" "$STAGING_SECURITY_PRECHECK_ATTESTED" \
+            "$STAGING_SECURITY_PRECHECK_REVIEW_BY"; do
+            if [ -z "$value" ]; then
+              echo "A required staging configuration value is missing." >&2
+              exit 1
+            fi
+          done
+          [[ "$PROJECT_NUMBER" =~ ^[0-9]{6,20}$ ]]
+          expected_web_url="https://squadra-web-staging-${PROJECT_NUMBER}.${REGION}.run.app"
+          api_dns_segment="squadra-api-staging-${PROJECT_NUMBER}"
+          web_dns_segment="squadra-web-staging-${PROJECT_NUMBER}"
+          [[ "${#api_dns_segment}" -le 63 ]]
+          [[ "${#web_dns_segment}" -le 63 ]]
+          [[ "$STAGING_WEB_BASE_URL" == "$expected_web_url" ]]
+          [[ "$AUTH0_ISSUER" == "https://${AUTH0_DOMAIN}/" ]]
+          [[ "$STAGING_SECURITY_PRECHECK_ATTESTED" == "true" ]]
+          python3 - <<'PY'
+          from datetime import date
+          import os
+
+          review_by = date.fromisoformat(os.environ["STAGING_SECURITY_PRECHECK_REVIEW_BY"])
+          if date.today() > review_by:
+              raise SystemExit("The staging security precheck attestation has expired")
+          for name in (
+              "AUTH0_CLIENT_SECRET_VERSION",
+              "AUTH0_SESSION_SECRET_VERSION",
+              "DB_RUNTIME_PASSWORD_VERSION",
+              "DB_MIGRATION_PASSWORD_VERSION",
+          ):
+              if not os.environ[name].isdigit() or int(os.environ[name]) < 1:
+                  raise SystemExit(f"{name} must pin a numeric Secret Manager version")
+          PY
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          from urllib.parse import parse_qs
+
+          for name in ("DB_REACTIVE_URL", "DB_JDBC_URL"):
+              value = os.environ[name]
+              parsed = urlparse(value.removeprefix("jdbc:"))
+              if parsed.scheme != "postgresql" or parsed.port != 5432:
+                  raise SystemExit(f"{name} must use the Supabase session pooler on port 5432")
+              if parsed.username or parsed.password:
+                  raise SystemExit(f"{name} must not embed a database credential")
+              if parse_qs(parsed.query).get("sslmode") != ["verify-full"]:
+                  raise SystemExit(f"{name} must validate PostgreSQL TLS certificates")
+          if not os.environ["STAGING_WEB_BASE_URL"].startswith("https://"):
+              raise SystemExit("STAGING_WEB_BASE_URL must use HTTPS")
+          PY
+
+      - name: Download API image built by release validation
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: api-image-${{ github.sha }}
+          path: ${{ runner.temp }}/api-image
+
+      - name: Download web image built by release validation
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: web-image-${{ github.sha }}
+          path: ${{ runner.temp }}/web-image
+
+      - name: Test the exact staging exception policy
+        run: python3 -m unittest scripts.test_staging_osv_exception -v
+
+      - name: Run OSV and evaluate the exact staging exceptions
+        run: |
+          set +e
+          docker run --rm \
+            -v "$PWD:/src:ro" \
+            -v "$RUNNER_TEMP:/reports" \
+            -w /src \
+            ghcr.io/google/osv-scanner:v2.7.1 scan source \
+            --config=./osv-scanner.toml --data-source=native --recursive \
+            --format=json --output-file=/reports/osv.json /src
+          scanner_status=$?
+          set -e
+          python3 scripts/check_staging_osv_exception.py \
+            --environment staging \
+            --allow-approved-staging-exceptions \
+            --scanner-exit-code "$scanner_status" \
+            --osv-json "$RUNNER_TEMP/osv.json"
+
+      - name: Scan runtime images and evaluate approved staging findings
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/trivy-cache"
+          docker run --rm \
+            -v "$RUNNER_TEMP:/reports" \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+            aquasec/trivy:0.77.0 image --input /reports/api-image/api-image.tar \
+            --format json --output /reports/api-trivy.json --exit-code 0
+          docker run --rm \
+            -v "$RUNNER_TEMP:/reports" \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+            aquasec/trivy:0.77.0 image --input /reports/api-image/api-image.tar \
+            --format cyclonedx --output /reports/api-sbom.cdx.json
+          docker run --rm \
+            -v "$RUNNER_TEMP:/reports" \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+            aquasec/trivy:0.77.0 image --input /reports/web-image/web-image.tar \
+            --format json --output /reports/web-trivy.json --exit-code 0
+          docker run --rm \
+            -v "$RUNNER_TEMP:/reports" \
+            -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+            aquasec/trivy:0.77.0 image --input /reports/web-image/web-image.tar \
+            --format cyclonedx --output /reports/web-sbom.cdx.json
+          python3 -m json.tool "$RUNNER_TEMP/api-trivy.json" >/dev/null
+          python3 -m json.tool "$RUNNER_TEMP/web-trivy.json" >/dev/null
+          python3 scripts/check_staging_osv_exception.py \
+            --environment staging \
+            --allow-approved-staging-exceptions \
+            --trivy-json "$RUNNER_TEMP/api-trivy.json" \
+            --trivy-json "$RUNNER_TEMP/web-trivy.json"
+
+      - name: Upload staging security evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: staging-security-evidence-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/osv.json
+            ${{ runner.temp }}/api-trivy.json
+            ${{ runner.temp }}/api-sbom.cdx.json
+            ${{ runner.temp }}/web-trivy.json
+            ${{ runner.temp }}/web-sbom.cdx.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Authenticate with GCP through Workload Identity Federation
+        id: gcp-auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - name: Configure gcloud and Artifact Registry authentication
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      - name: Verify configured project number before deployment
+        run: |
+          set -euo pipefail
+          actual_project_number="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+          [[ "$actual_project_number" == "$PROJECT_NUMBER" ]]
+
+      - name: Check existing service IAM policies before publishing or deploying
+        run: |
+          set -euo pipefail
+          if gcloud run services describe squadra-api-staging --region "$REGION" >/dev/null 2>&1; then
+            gcloud run services get-iam-policy squadra-api-staging --region "$REGION" --format=json \
+              | python3 -c 'import json,os,sys; policy=json.load(sys.stdin); bindings=policy.get("bindings", []); all_members=[m for b in bindings for m in b.get("members", [])]; invokers=[m for b in bindings if b.get("role")=="roles/run.invoker" for m in b.get("members", [])]; expected="serviceAccount:"+os.environ["WEB_RUNTIME_SERVICE_ACCOUNT"]; bootstrap=os.environ["IAM_BOOTSTRAP"]=="true"; assert "allUsers" not in all_members and "allAuthenticatedUsers" not in all_members, "Refusing deployment: API currently has a public IAM binding"; assert (set(invokers).issubset({expected}) if bootstrap else invokers == [expected]), "Refusing deployment: API invoker policy is not the approved web runtime identity"'
+          fi
+          if gcloud run services describe squadra-web-staging --region "$REGION" >/dev/null 2>&1; then
+            gcloud run services get-iam-policy squadra-web-staging --region "$REGION" --format=json \
+              | python3 -c 'import json,os,sys; policy=json.load(sys.stdin); bootstrap=os.environ["IAM_BOOTSTRAP"]=="true"; invokers=[m for b in policy.get("bindings", []) if b.get("role")=="roles/run.invoker" for m in b.get("members", [])]; public="allUsers" in invokers; authenticated="allAuthenticatedUsers" in invokers; assert (not public and not authenticated) if bootstrap else (public and not authenticated and invokers == ["allUsers"]), "Refusing deployment: web public access must be absent during bootstrap and exactly allUsers after Auth0 restrictions"'
+          fi
+
+      - name: Capture the currently serving revisions for rollback
+        id: previous
+        run: |
+          set -euo pipefail
+          api_revision="$(gcloud run services describe squadra-api-staging --region "$REGION" --format='value(status.traffic[0].revisionName)' 2>/dev/null || true)"
+          web_revision="$(gcloud run services describe squadra-web-staging --region "$REGION" --format='value(status.traffic[0].revisionName)' 2>/dev/null || true)"
+          printf 'api_revision=%s\n' "$api_revision" >> "$GITHUB_OUTPUT"
+          printf 'web_revision=%s\n' "$web_revision" >> "$GITHUB_OUTPUT"
+
+      - name: Require private service bootstrap before first serving revisions
+        if: ${{ inputs.iam_bootstrap }}
+        env:
+          PREVIOUS_API_REVISION: ${{ steps.previous.outputs.api_revision }}
+          PREVIOUS_WEB_REVISION: ${{ steps.previous.outputs.web_revision }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$PREVIOUS_API_REVISION" || -n "$PREVIOUS_WEB_REVISION" ]]; then
+            echo "The IAM bootstrap input is only for services without a serving revision." >&2
+            exit 1
+          fi
+
+      - name: Require completed service IAM bootstrap for regular deployments
+        if: ${{ !inputs.iam_bootstrap }}
+        env:
+          PREVIOUS_API_REVISION: ${{ steps.previous.outputs.api_revision }}
+          PREVIOUS_WEB_REVISION: ${{ steps.previous.outputs.web_revision }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$PREVIOUS_API_REVISION" || -z "$PREVIOUS_WEB_REVISION" ]]; then
+            echo "Regular deployments require serving API and web revisions. Run the private IAM bootstrap first, then configure Auth0 and service IAM as documented." >&2
+            exit 1
+          fi
+
+      - name: Push immutable images and record digests
+        id: images
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker load --input "$RUNNER_TEMP/api-image/api-image.tar"
+          docker load --input "$RUNNER_TEMP/web-image/web-image.tar"
+          api_image="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPOSITORY}/squadra-api:${SOURCE_SHA}"
+          web_image="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPOSITORY}/squadra-web:${SOURCE_SHA}"
+          docker tag "squadra-api:${SOURCE_SHA}" "$api_image"
+          docker tag "squadra-web:${SOURCE_SHA}" "$web_image"
+          docker push "$api_image"
+          docker push "$web_image"
+          api_digest="$(gcloud artifacts docker images describe "$api_image" --format='value(image_summary.digest)')"
+          web_digest="$(gcloud artifacts docker images describe "$web_image" --format='value(image_summary.digest)')"
+          [[ "$api_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$web_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'api_image=%s@%s\n' "${api_image%:*}" "$api_digest" >> "$GITHUB_OUTPUT"
+          printf 'web_image=%s@%s\n' "${web_image%:*}" "$web_digest" >> "$GITHUB_OUTPUT"
+
+      - name: Run controlled one-shot Flyway migration job
+        env:
+          API_IMAGE: ${{ steps.images.outputs.api_image }}
+        run: |
+          set -euo pipefail
+          gcloud run jobs deploy squadra-migrate-staging \
+            --image "$API_IMAGE" \
+            --region "$REGION" \
+            --service-account "$MIGRATION_SERVICE_ACCOUNT" \
+            --command java \
+            --args='-cp,quarkus-run.jar:app/*:lib/*,br.com.squadra.infra.migration.FlywayMigrationCommand' \
+            --set-env-vars="DB_JDBC_URL=${DB_JDBC_URL},DB_MIGRATION_USERNAME=${DB_MIGRATION_USERNAME}" \
+            --set-secrets="DB_MIGRATION_PASSWORD=db-migration-password:${DB_MIGRATION_PASSWORD_VERSION}" \
+            --cpu=1 --memory=1Gi --max-retries=0 --task-timeout=10m --quiet
+          gcloud run jobs execute squadra-migrate-staging --region "$REGION" --wait --quiet
+
+      - name: Deploy API with IAM required and no public invoker
+        id: api-deploy
+        env:
+          API_IMAGE: ${{ steps.images.outputs.api_image }}
+        run: |
+          set -euo pipefail
+          gcloud run deploy squadra-api-staging \
+            --image "$API_IMAGE" \
+            --region "$REGION" \
+            --platform managed \
+            --ingress all \
+            --service-account "$API_RUNTIME_SERVICE_ACCOUNT" \
+            --port 8080 \
+            --cpu 1 --memory 1Gi --min 0 --max 2 \
+            --concurrency "$API_CONCURRENCY" \
+            --timeout "${REQUEST_TIMEOUT_SECONDS}s" \
+            --cpu-throttling \
+            --set-env-vars="QUARKUS_HTTP_PORT=8080,QUARKUS_FLYWAY_MIGRATE_AT_START=false,QUARKUS_OTEL_ENABLED=false,OIDC_ISSUER=${AUTH0_ISSUER},OIDC_AUDIENCE=${AUTH0_AUDIENCE},DB_USERNAME=${DB_RUNTIME_USERNAME},DB_REACTIVE_URL=${DB_REACTIVE_URL},DB_JDBC_URL=${DB_JDBC_URL},DB_REACTIVE_MAX_SIZE=5" \
+            --set-secrets="DB_PASSWORD=db-runtime-password:${DB_RUNTIME_PASSWORD_VERSION}" \
+            --quiet
+
+          api_url="$(gcloud run services describe squadra-api-staging --region "$REGION" --format='value(status.url)')"
+          expected_api_url="https://squadra-api-staging-${PROJECT_NUMBER}.${REGION}.run.app"
+          [[ "$api_url" == "$expected_api_url" ]] || {
+            echo "Cloud Run returned an unexpected API URL; stopping before frontend deployment." >&2
+            exit 1
+          }
+          printf 'api_url=%s\n' "$api_url" >> "$GITHUB_OUTPUT"
+
+      - name: Verify API IAM policy remains restricted to the web runtime identity
+        run: |
+          set -euo pipefail
+          gcloud run services get-iam-policy squadra-api-staging --region "$REGION" --format=json \
+            | python3 -c 'import json,os,sys; policy=json.load(sys.stdin); bindings=policy.get("bindings", []); all_members=[m for b in bindings for m in b.get("members", [])]; invokers=[m for b in bindings if b.get("role")=="roles/run.invoker" for m in b.get("members", [])]; expected="serviceAccount:"+os.environ["WEB_RUNTIME_SERVICE_ACCOUNT"]; bootstrap=os.environ["IAM_BOOTSTRAP"]=="true"; allowed=(invokers in ([], [expected])) if bootstrap else invokers == [expected]; assert "allUsers" not in all_members and "allAuthenticatedUsers" not in all_members, "API must not have a public IAM binding"; assert allowed, "API invoker must be limited to the web runtime service account"'
+
+      - name: Deploy frontend with server-only API/IAM settings
+        id: web-deploy
+        env:
+          WEB_IMAGE: ${{ steps.images.outputs.web_image }}
+          API_URL: ${{ steps.api-deploy.outputs.api_url }}
+        run: |
+          set -euo pipefail
+          gcloud run deploy squadra-web-staging \
+            --image "$WEB_IMAGE" \
+            --region "$REGION" \
+            --platform managed \
+            --service-account "$WEB_RUNTIME_SERVICE_ACCOUNT" \
+            --port 8080 \
+            --cpu 1 --memory 512Mi --min 0 --max 2 \
+            --concurrency "$WEB_CONCURRENCY" \
+            --timeout "${REQUEST_TIMEOUT_SECONDS}s" \
+            --cpu-throttling \
+            --set-env-vars="NODE_ENV=production,APP_BASE_URL=${STAGING_WEB_BASE_URL},AUTH0_DOMAIN=${AUTH0_DOMAIN},AUTH0_CLIENT_ID=${AUTH0_CLIENT_ID},SQUADRA_API_AUDIENCE=${AUTH0_AUDIENCE},SQUADRA_API_URL=${API_URL},SQUADRA_API_IAM_AUDIENCE=${API_URL},OTEL_SERVICE_NAME=squadra-web-staging" \
+            --set-secrets="AUTH0_CLIENT_SECRET=auth0-client-secret:${AUTH0_CLIENT_SECRET_VERSION},AUTH0_SECRET=auth0-session-secret:${AUTH0_SESSION_SECRET_VERSION}" \
+            --quiet
+          web_url="$(gcloud run services describe squadra-web-staging --region "$REGION" --format='value(status.url)')"
+          expected_web_url="https://squadra-web-staging-${PROJECT_NUMBER}.${REGION}.run.app"
+          [[ "$web_url" == "$expected_web_url" && "$STAGING_WEB_BASE_URL" == "$web_url" ]] || {
+            echo "Cloud Run returned an unexpected web URL; stopping before smoke tests." >&2
+            exit 1
+          }
+          printf 'web_url=%s\n' "$STAGING_WEB_BASE_URL" >> "$GITHUB_OUTPUT"
+          printf 'cloud_run_url=%s\n' "$web_url" >> "$GITHUB_OUTPUT"
+
+      - name: Run readiness and protected-access smoke tests
+        env:
+          API_URL: ${{ steps.api-deploy.outputs.api_url }}
+          WEB_URL: ${{ steps.web-deploy.outputs.web_url }}
+        run: |
+          set -euo pipefail
+          api_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$API_URL/api/v1/bootstrap")"
+          [[ "$api_status" == "403" ]] || {
+            echo "Cloud Run IAM did not reject the unauthenticated direct API request before Quarkus." >&2
+            exit 1
+          }
+          if [[ "$IAM_BOOTSTRAP" == "true" ]]; then
+            gcloud run services get-iam-policy squadra-web-staging --region "$REGION" --format=json \
+              | python3 -c 'import json,sys; policy=json.load(sys.stdin); invokers=[member for binding in policy.get("bindings", []) if binding.get("role")=="roles/run.invoker" for member in binding.get("members", [])]; assert "allUsers" not in invokers and "allAuthenticatedUsers" not in invokers, "Bootstrap web service must remain private"'
+            web_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$WEB_URL/")"
+            [[ "$web_status" == "403" ]] || {
+              echo "Initial web deployment must remain private until Auth0 restrictions and service IAM are configured." >&2
+              exit 1
+            }
+            echo "Initial API and web services are deployed with unauthenticated access rejected."
+            exit 0
+          fi
+          web_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$WEB_URL/")"
+          test "$web_status" = "200"
+          bff_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --header "Origin: $WEB_URL" --header 'Sec-Fetch-Site: same-origin' \
+            "$WEB_URL/api/v1/bootstrap")"
+          test "$bff_status" = "200"
+          identity_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --header "Origin: $WEB_URL" --header 'Sec-Fetch-Site: same-origin' \
+            "$WEB_URL/api/v1/me")"
+          test "$identity_status" = "401"
+
+      - name: Roll back traffic on failed readiness checks
+        if: ${{ failure() && (steps.previous.outputs.api_revision != '' || steps.previous.outputs.web_revision != '') }}
+        env:
+          PREVIOUS_API_REVISION: ${{ steps.previous.outputs.api_revision }}
+          PREVIOUS_WEB_REVISION: ${{ steps.previous.outputs.web_revision }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PREVIOUS_API_REVISION" ]; then
+            gcloud run services update-traffic squadra-api-staging \
+              --region "$REGION" --to-revisions "${PREVIOUS_API_REVISION}=100"
+          fi
+          if [ -n "$PREVIOUS_WEB_REVISION" ]; then
+            gcloud run services update-traffic squadra-web-staging \
+              --region "$REGION" --to-revisions "${PREVIOUS_WEB_REVISION}=100"
+          fi
+
+      - name: Verify failed initial web deployment stayed private
+        if: ${{ failure() && steps.previous.outputs.web_revision == '' && steps.web-deploy.outcome != 'skipped' }}
+        run: |
+          set -euo pipefail
+          if ! gcloud run services describe squadra-web-staging --region "$REGION" >/dev/null 2>&1; then
+            echo "No initial web service exists to restrict."
+            exit 0
+          fi
+
+          gcloud run services get-iam-policy squadra-web-staging --region "$REGION" --format=json \
+            | python3 -c 'import json,sys; policy=json.load(sys.stdin); invokers=[member for binding in policy.get("bindings", []) if binding.get("role") == "roles/run.invoker" for member in binding.get("members", [])]; assert "allUsers" not in invokers and "allAuthenticatedUsers" not in invokers, "Public web invoker binding remains after cleanup"'
+
+          web_url="$(gcloud run services describe squadra-web-staging --region "$REGION" --format='value(status.url)')"
+          for ((attempt = 0; attempt < 12; attempt++)); do
+            status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$web_url/" || true)"
+            if [[ "$status" == "403" ]]; then
+              echo "Unauthenticated access to the failed initial web deployment is rejected."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Failed to confirm unauthenticated access is rejected after removing public web invokers." >&2
+          exit 1
+
+      - name: Record image digests and source revision
+        if: always()
+        env:
+          API_DIGEST_IMAGE: ${{ steps.images.outputs.api_image }}
+          WEB_DIGEST_IMAGE: ${{ steps.images.outputs.web_image }}
+        run: |
+          {
+            echo "source_sha=${GITHUB_SHA}"
+            echo "api_image=${API_DIGEST_IMAGE:-not-published}"
+            echo "web_image=${WEB_DIGEST_IMAGE:-not-published}"
+            echo "region=${REGION}"
+            echo "otel_advisory_exception=GHSA-ccrj-gw8r-854m for io.opentelemetry:opentelemetry-api:1.62.0; staging synthetic only; review by 2027-03-31"
+            echo "hibernate_reactive_advisory_exception=GHSA-frpp-8pwq-hjrx for org.hibernate.reactive:hibernate-reactive-core:3.4.10.Final; staging synthetic only; review by 2027-03-11"
+          } > "$RUNNER_TEMP/staging-deployment-evidence.txt"
+
+      - name: Upload deployment evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: staging-deployment-evidence-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/staging-deployment-evidence.txt
+            ${{ runner.temp }}/osv.json
+            ${{ runner.temp }}/api-trivy.json
+            ${{ runner.temp }}/api-sbom.cdx.json
+            ${{ runner.temp }}/web-trivy.json
+            ${{ runner.temp }}/web-sbom.cdx.json
+          if-no-files-found: ignore
+          retention-days: 90

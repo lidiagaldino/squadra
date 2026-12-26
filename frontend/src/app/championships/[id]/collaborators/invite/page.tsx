@@ -6,9 +6,9 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   ChampionshipApiError,
   fetchChampionshipDetails,
-} from "@/lib/api/championships";
-import { getAdminAccess } from "@/lib/auth/admin-access";
-import { InviteOrganizerForm } from "../invite-organizer-form";
+} from "@/features/championships/server/api";
+import { InviteOrganizerForm } from "@/features/collaboration/components/invite-organizer-form";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
 
 type PageProps = { params: Promise<{ id: string }> };
 

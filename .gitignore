@@ -8,5 +8,13 @@
 
 backend/target/
 .pnpm-store/
+infra/staging/terraform/.terraform/
+infra/staging/terraform/terraform.tfvars
+infra/staging/terraform/*.tfstate
+infra/staging/terraform/*.tfstate.*
+infra/staging/terraform/*.tfplan
+gha-creds-*.json
+__pycache__/
+*.py[cod]
 
 .DS_Store

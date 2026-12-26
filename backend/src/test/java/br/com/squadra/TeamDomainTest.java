@@ -3,8 +3,8 @@ package br.com.squadra;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import br.com.squadra.application.team.TeamCursor;
 import br.com.squadra.application.team.TeamFailure;
+import br.com.squadra.application.team.query.model.TeamCursor;
 import br.com.squadra.domain.team.InvalidTeamException;
 import br.com.squadra.domain.team.InvalidTeamQueryException;
 import br.com.squadra.domain.team.Team;

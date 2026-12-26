@@ -18,9 +18,20 @@ const mailpitUrl = `http://127.0.0.1:${process.env.SQUADRA_E2E_MAILPIT_PORT ?? "
 async function login(page: Page, credentials = organizerA) {
   await page.goto("/login");
   await page.getByRole("link", { name: "Entrar com Auth0" }).click();
-  await page.locator("#username").fill(credentials.email);
-  await page.locator("#password").fill(credentials.password);
-  await page.locator("#kc-login").click();
+  const username = page.locator("#username");
+  const authenticationStep = await Promise.race([
+    username
+      .waitFor({ state: "visible", timeout: 15_000 })
+      .then(() => "credentials" as const),
+    page
+      .waitForURL(/\/dashboard$/u, { timeout: 15_000 })
+      .then(() => "session" as const),
+  ]);
+  if (authenticationStep === "credentials") {
+    await username.fill(credentials.email);
+    await page.locator("#password").fill(credentials.password);
+    await page.locator("#kc-login").click();
+  }
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(
     page.getByRole("heading", { name: "Meus campeonatos" }).first(),
@@ -82,11 +93,156 @@ function controlDisposableService(...args: string[]) {
       "Service controls are available only in the disposable E2E environment.",
     );
   }
-  return execFileSync(
-    "docker",
-    ["compose", "--project-name", project, "-f", composeFile, ...args],
-    { encoding: "utf8", stdio: "pipe", maxBuffer: 4 * 1024 * 1024 },
+  const command = [
+    "compose",
+    "--project-name",
+    project,
+    "-f",
+    composeFile,
+    ...args,
+  ];
+  if (args[0] === "logs") {
+    return execFileSync("docker", command, {
+      encoding: "utf8",
+      maxBuffer: 8 * 1024 * 1024,
+    });
+  }
+  execFileSync("docker", command, { stdio: "inherit" });
+  return "";
+}
+
+type ExportedSpan = {
+  serviceName: string;
+  traceId: string;
+  spanId: string;
+  parentSpanId: string;
+  name: string;
+  kind: string;
+  status: string;
+  startTime: string;
+  endTime: string;
+};
+
+function parseCollectorSpans(output: string): ExportedSpan[] {
+  const spans: ExportedSpan[] = [];
+  let serviceName = "";
+  let current: Partial<ExportedSpan> | undefined;
+
+  for (const rawLine of output.split("\n")) {
+    const line = rawLine.replace(/^.*?\|\s?/u, "");
+    const resource = /-> service\.name: Str\(([^)]+)\)/u.exec(line);
+    if (resource) serviceName = resource[1];
+
+    if (/^Span #\d+/u.test(line.trim())) {
+      if (
+        current?.serviceName &&
+        current.traceId &&
+        current.spanId &&
+        current.parentSpanId !== undefined &&
+        current.name &&
+        current.kind
+      ) {
+        spans.push(current as ExportedSpan);
+      }
+      current = { serviceName };
+    }
+
+    if (!current) continue;
+    const fields: Array<[keyof ExportedSpan, RegExp]> = [
+      ["traceId", /^Trace ID\s*:\s*(.*)$/u],
+      ["parentSpanId", /^Parent ID\s*:\s*(.*)$/u],
+      ["spanId", /^ID\s*:\s*(.*)$/u],
+      ["name", /^Name\s*:\s*(.*)$/u],
+      ["kind", /^Kind\s*:\s*(.*)$/u],
+      ["status", /^Status code\s*:\s*(.*)$/u],
+      ["startTime", /^Start time\s*:\s*(.*)$/u],
+      ["endTime", /^End time\s*:\s*(.*)$/u],
+    ];
+    for (const [field, pattern] of fields) {
+      const match = pattern.exec(line.trim());
+      if (match) current[field] = match[1].trim();
+    }
+  }
+
+  if (
+    current?.serviceName &&
+    current.traceId &&
+    current.spanId &&
+    current.parentSpanId !== undefined &&
+    current.name &&
+    current.kind
+  ) {
+    spans.push(current as ExportedSpan);
+  }
+  return spans;
+}
+
+function findDistributedTrace(
+  spans: ExportedSpan[],
+  expectedWebRoute?: string,
+) {
+  const bySpanId = new Map(
+    spans.map((span) => [`${span.traceId}:${span.spanId}`, span]),
   );
+
+  for (const apiSpan of spans.filter(
+    (span) => span.serviceName === "squadra-api" && span.kind === "Server",
+  )) {
+    const ancestors: ExportedSpan[] = [];
+    let parentSpanId = apiSpan.parentSpanId;
+    for (let depth = 0; parentSpanId && depth < 32; depth += 1) {
+      const parent = bySpanId.get(`${apiSpan.traceId}:${parentSpanId}`);
+      if (!parent) break;
+      ancestors.push(parent);
+      parentSpanId = parent.parentSpanId;
+    }
+    const webClientSpan = ancestors.find(
+      (span) => span.serviceName === "squadra-web" && span.kind === "Client",
+    );
+    const webRouteSpan = ancestors.find(
+      (span) =>
+        span.serviceName === "squadra-web" &&
+        span.kind === "Internal" &&
+        span.name.startsWith("render route (app) "),
+    );
+    if (!webClientSpan || !webRouteSpan) continue;
+    if (
+      expectedWebRoute &&
+      webRouteSpan.name !== `render route (app) ${expectedWebRoute}`
+    ) {
+      continue;
+    }
+
+    const databaseSpan = spans.find((span) => {
+      if (
+        span.traceId !== apiSpan.traceId ||
+        span.serviceName !== "squadra-api" ||
+        span.kind !== "Client"
+      ) {
+        return false;
+      }
+      let current = span;
+      for (let depth = 0; current.parentSpanId && depth < 32; depth += 1) {
+        const parent = bySpanId.get(
+          `${current.traceId}:${current.parentSpanId}`,
+        );
+        if (!parent) return false;
+        if (parent.spanId === apiSpan.spanId) return true;
+        current = parent;
+      }
+      return false;
+    });
+
+    if (databaseSpan)
+      return {
+        traceId: apiSpan.traceId,
+        webRouteSpan,
+        webClientSpan,
+        apiSpan,
+        databaseSpan,
+      };
+  }
+  return null;
 }
 
 function createInvitationFixture({
@@ -140,10 +296,8 @@ async function openAccountAndReadIdentifier(page: Page, width: number) {
   const details = page.locator(
     width < 1024 ? "header details.user-menu" : "aside details.user-menu",
   );
+  await expect(details.locator('button[data-hydrated="true"]')).toHaveCount(1);
   await details.locator("summary").click();
-  await expect(
-    details.getByRole("button", { name: "Copiar identificador" }),
-  ).toHaveAttribute("data-hydrated", "true");
   const identifier = (
     await details.locator("fieldset code").textContent()
   )?.trim();
@@ -310,6 +464,51 @@ test("authenticated championship lifecycle, authorization, isolation and conflic
   await expect(
     page.getByRole("heading", { name: "Meus campeonatos" }).first(),
   ).toBeVisible();
+  const bffChecks = await page.evaluate(async () => {
+    const paths = [
+      "/api/v1/championships?limit=1",
+      "/api/v1/me/invitations?limit=1",
+    ];
+    const responses = await Promise.all(
+      paths.map(async (path) => {
+        const response = await fetch(path, {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        const body = await response.text();
+        return {
+          path,
+          status: response.status,
+          cacheControl: response.headers.get("cache-control"),
+          contentType: (response.headers.get("content-type") ?? "")
+            .split(";", 1)[0]
+            .trim()
+            .toLowerCase(),
+          exposesToken:
+            /eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/.test(body),
+        };
+      }),
+    );
+    return responses;
+  });
+  expect(bffChecks).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        path: "/api/v1/championships?limit=1",
+        status: 200,
+        cacheControl: "no-store",
+        contentType: "application/json",
+        exposesToken: false,
+      }),
+      expect.objectContaining({
+        path: "/api/v1/me/invitations?limit=1",
+        status: 200,
+        cacheControl: "no-store",
+        contentType: "application/json",
+        exposesToken: false,
+      }),
+    ]),
+  );
   const accessTokenEndpoint = await page.evaluate(async () => {
     const response = await fetch("/auth/access-token");
     return { status: response.status, body: await response.text() };
@@ -743,11 +942,24 @@ test("category administration uses championship permissions and real backend dat
   await expect(
     page.getByText("Convite enviado", { exact: true }),
   ).toBeVisible();
+  await page.getByRole("link", { name: "Voltar para organizadoras" }).click();
+  await expect(page).toHaveURL(`${detailPath}/collaborators`);
 
-  await recipientPage.goto("/dashboard");
+  await recipientPage.goto("/auth/logout");
+  await login(recipientPage, {
+    email: recipientEmail,
+    password: recipientPassword,
+  });
   await expect(recipientPage.getByText(championshipName)).toBeVisible();
   await recipientPage.getByRole("link", { name: "Ver convite" }).click();
-  await recipientPage.getByRole("button", { name: "Aceitar convite" }).click();
+  const acceptInvitation = recipientPage.getByRole("button", {
+    name: "Aceitar convite",
+  });
+  await expect(acceptInvitation).toHaveAttribute("data-hydrated", "true");
+  await acceptInvitation.click();
+  await expect(
+    recipientPage.getByText("Convite aceito", { exact: true }),
+  ).toBeVisible();
   await recipientPage.getByRole("link", { name: "Acessar campeonato" }).click();
   await recipientPage.getByRole("link", { name: "Categorias" }).click();
   await expect(
@@ -763,11 +975,14 @@ test("category administration uses championship permissions and real backend dat
     recipientPage.getByText("Acesso somente para leitura", { exact: true }),
   ).toBeVisible();
 
-  await page.goto(`${detailPath}/collaborators`);
+  await page.reload();
   const recipientCard = page
     .locator('[data-slot="card"]')
     .filter({ hasText: recipientUserId });
   await recipientCard.getByRole("link", { name: "Editar permissões" }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`/collaborators/${recipientUserId}/permissions$`),
+  );
   await page.getByRole("checkbox", { name: /Gerenciar categorias/ }).check();
   await page
     .getByLabel("Justificativa *")
@@ -1279,6 +1494,10 @@ test("owner administers collaborator access through the approved interfaces", as
   await recipientMember
     .getByRole("link", { name: "Editar permissões" })
     .click();
+  await expect(
+    page.getByRole("heading", { name: "Editar permissões", level: 1 }),
+  ).toBeVisible();
+  await page.waitForLoadState("networkidle");
   await checkA11y(page, "edit collaborator permissions");
   for (const width of [360, 390, 768, 1024, 1440]) {
     await expectNoHorizontalOverflow(page, width);
@@ -1441,8 +1660,8 @@ test("collector outage does not block championship, category and team writes and
 }) => {
   await login(page);
   const name = `Collector Outage ${Date.now()}`;
-  controlDisposableService("stop", "otel-collector");
   try {
+    controlDisposableService("stop", "otel-collector");
     await page.goto("/championships/new");
     await page.getByLabel("Nome do campeonato *").fill(name);
     await page.getByRole("button", { name: "Criar campeonato" }).click();
@@ -1520,7 +1739,7 @@ test("collector outage does not block championship, category and team writes and
     await page.goto(teamEditHref as string);
     await page.getByLabel(/Nome da equipe/).fill(`${teamName} Edited`);
     await page
-      .getByLabel("Justificativa *")
+      .getByLabel(/Justificativa/)
       .fill("Editar equipe com collector indisponível");
     await page.getByRole("button", { name: "Salvar equipe" }).click();
     await expect(
@@ -1577,12 +1796,129 @@ test("collector outage does not block championship, category and team writes and
   await expect(
     page.getByRole("link", { name: `Ver detalhes: ${name} Edited` }),
   ).toBeVisible();
+  await expect
+    .poll(
+      () => {
+        const output = controlDisposableService(
+          "logs",
+          "--no-color",
+          "--since=60s",
+          "otel-collector",
+        );
+        return (
+          output.includes("squadra.upstream.requests") &&
+          output.includes("http.server.requests") &&
+          output.includes("jvm.memory.used") &&
+          parseCollectorSpans(output).length > 0
+        );
+      },
+      { timeout: 30_000, intervals: [500, 1_000, 2_000] },
+    )
+    .toBe(true);
   const collectorOutput = controlDisposableService(
     "logs",
     "--no-color",
+    "--since=60s",
     "otel-collector",
   );
   expect(collectorOutput).toMatch(/"spans"\s*:\s*[1-9]\d*/i);
+  expect(collectorOutput).not.toContain(name);
+  expect(collectorOutput).not.toContain(
+    "Criar categoria com collector indisponível",
+  );
+  expect(collectorOutput).not.toContain("Authorization=Basic");
+  const collectorOutputWithoutCollectorInstanceIds = collectorOutput.replace(
+    /"service\.instance\.id"\s*:\s*"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"/giu,
+    '"service.instance.id":"<collector-instance>"',
+  );
+  expect(collectorOutputWithoutCollectorInstanceIds).not.toMatch(
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu,
+  );
+});
+
+test("distributed traces correlate Next.js, Quarkus and PostgreSQL spans", async ({
+  page,
+}) => {
+  const existingSpans = parseCollectorSpans(
+    controlDisposableService(
+      "logs",
+      "--no-color",
+      "--since=60s",
+      "otel-collector",
+    ),
+  );
+  const existingSpanKeys = new Set(
+    existingSpans.map((span) => `${span.traceId}:${span.spanId}`),
+  );
+
+  await login(page);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Meus campeonatos" }).first(),
+  ).toBeVisible();
+
+  const evidence: { value: ReturnType<typeof findDistributedTrace> } = {
+    value: null,
+  };
+  await expect
+    .poll(
+      () => {
+        const output = controlDisposableService(
+          "logs",
+          "--no-color",
+          "--since=60s",
+          "otel-collector",
+        );
+        const newSpans = parseCollectorSpans(output).filter(
+          (span) => !existingSpanKeys.has(`${span.traceId}:${span.spanId}`),
+        );
+        evidence.value = findDistributedTrace(newSpans, "/dashboard");
+        return evidence.value !== null;
+      },
+      { timeout: 20_000, intervals: [250, 500, 1_000] },
+    )
+    .toBe(true);
+
+  const foundEvidence = evidence.value;
+  expect(foundEvidence).not.toBeNull();
+  if (!foundEvidence) {
+    throw new Error("Expected a correlated distributed trace.");
+  }
+
+  const sanitizedEvidence = {
+    traceId: foundEvidence.traceId,
+    spans: [
+      foundEvidence.webRouteSpan,
+      foundEvidence.webClientSpan,
+      foundEvidence.apiSpan,
+      foundEvidence.databaseSpan,
+    ].map(
+      ({
+        traceId,
+        spanId,
+        parentSpanId,
+        serviceName,
+        name,
+        kind,
+        status,
+        startTime,
+        endTime,
+      }) => ({
+        traceId,
+        spanId,
+        parentSpanId,
+        serviceName,
+        name,
+        kind,
+        status,
+        startTime,
+        endTime,
+      }),
+    ),
+  };
+  console.info(
+    `Sanitized distributed trace evidence: ${JSON.stringify(sanitizedEvidence)}`,
+  );
 });
 
 test("database outage is sanitized and the organizer can retry after recovery", async ({
@@ -1685,6 +2021,7 @@ test("team administration uses real categories, counts and independent permissio
 
   async function createCategory(name: string) {
     await page.goto(`${detailPath}/categories/new`);
+    await expect(page.locator("form")).toHaveAttribute("data-hydrated", "true");
     await page.getByLabel("Nome da categoria").fill(name);
     await page.getByLabel("Justificativa *").fill(`Criar ${name}`);
     await page.getByRole("button", { name: "Criar categoria" }).click();
@@ -1819,6 +2156,14 @@ test("team administration uses real categories, counts and independent permissio
     1,
   );
   await page.getByRole("link", { name: "Limpar filtros" }).click();
+  await expect(page).toHaveURL(teamsPath);
+  await expect(
+    page.getByRole("searchbox", { name: "Buscar equipe" }),
+  ).toHaveValue("");
+  await expect(page.getByLabel("Filtrar por categoria")).toHaveValue("");
+  await expect(page.getByRole("heading", { name: "Panteras FC" })).toHaveCount(
+    2,
+  );
 
   const firstTeamRow = page
     .locator('[aria-label="Lista de equipes"] li')
@@ -2152,4 +2497,979 @@ test("team administration uses real categories, counts and independent permissio
   await collaboratorContext.close();
   expect(directBackendRequests).toEqual([]);
   expect(championshipId).toMatch(/^[0-9a-f-]{36}$/i);
+});
+
+test("athlete registration, duplicate confirmation and MANAGE_ATHLETES use real APIs", async ({
+  browser,
+  page,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const suffix = Date.now();
+  const ownerEmail = `i042-owner-${suffix}@squadra.test`;
+  const ownerPassword = "SquadraE2e!2026AthleteOwner";
+  const collaboratorEmail = `i042-collaborator-${suffix}@squadra.test`;
+  const collaboratorPassword = "SquadraE2e!2026AthleteCollaborator";
+  const directBackendRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).port === "8081")
+      directBackendRequests.push(request.url());
+  });
+
+  await registerOrganizer(page, ownerEmail, ownerPassword);
+  const championshipName = `I04.2 Atletas ${suffix}`;
+  await page.goto("/championships/new");
+  await page.getByLabel("Nome do campeonato *").fill(championshipName);
+  await page.getByRole("button", { name: "Criar campeonato" }).click();
+  const detailsLink = page.getByRole("link", {
+    name: "Ver detalhes do campeonato",
+  });
+  const detailsPath = await detailsLink.getAttribute("href");
+  expect(detailsPath).toMatch(/^\/championships\/[0-9a-f-]{36}$/i);
+  await detailsLink.click();
+  const athletesPath = `${detailsPath}/athletes`;
+
+  const collaboratorContext = await browser.newContext();
+  const collaboratorPage = await collaboratorContext.newPage();
+  collaboratorPage.on("request", (request) => {
+    if (new URL(request.url()).port === "8081")
+      directBackendRequests.push(request.url());
+  });
+  await registerOrganizer(
+    collaboratorPage,
+    collaboratorEmail,
+    collaboratorPassword,
+  );
+  const { details: accountMenu, identifier: collaboratorId } =
+    await openAccountAndReadIdentifier(collaboratorPage, 390);
+  await accountMenu.locator("summary").click();
+
+  await page.goto(`${detailsPath}/collaborators/invite`);
+  await page.getByLabel("Identificador Squadra *").fill(collaboratorId);
+  await page.getByRole("button", { name: "Enviar convite" }).click();
+  await expect(
+    page.getByText("Convite enviado", { exact: true }),
+  ).toBeVisible();
+  await collaboratorPage.goto("/dashboard");
+  await collaboratorPage.getByRole("link", { name: "Ver convite" }).click();
+  await collaboratorPage
+    .getByRole("button", { name: "Aceitar convite" })
+    .click();
+  await collaboratorPage
+    .getByRole("link", { name: "Acessar campeonato" })
+    .click();
+  await expect(collaboratorPage).toHaveURL(new RegExp(`${detailsPath}$`));
+  await collaboratorPage.goto(athletesPath);
+  await expect(
+    collaboratorPage.getByRole("heading", { name: "Atletas", exact: true }),
+  ).toBeVisible();
+  await expect(
+    collaboratorPage.getByRole("link", { name: "Cadastrar atleta" }),
+  ).toHaveCount(0);
+  await collaboratorPage.goto("about:blank");
+  await collaboratorPage.goto(`${athletesPath}/new`);
+  await expect(collaboratorPage).toHaveURL(new RegExp(`${athletesPath}/new$`));
+  await expect(
+    collaboratorPage.getByText("Acesso somente para leitura", { exact: true }),
+  ).toBeVisible();
+
+  await page.goto(`${detailsPath}/collaborators`);
+  const memberCard = page
+    .locator('[data-slot="card"]')
+    .filter({ hasText: collaboratorId });
+  const permissionsHref = await memberCard
+    .getByRole("link", { name: "Editar permissões" })
+    .getAttribute("href");
+  expect(permissionsHref).not.toBeNull();
+  const siteOrigin = new URL(page.url()).origin;
+  await page.goto("about:blank");
+  await page.goto(new URL(permissionsHref as string, siteOrigin).toString(), {
+    waitUntil: "domcontentloaded",
+  });
+  await expect(page).toHaveURL(
+    new RegExp(`${detailsPath}/collaborators/${collaboratorId}/permissions$`),
+  );
+  await expect(page.locator("form")).toHaveAttribute("data-hydrated", "true");
+  const manageAthletes = page.getByRole("checkbox", {
+    name: /Gerenciar atletas e elencos/,
+  });
+  await expect(manageAthletes).toBeVisible();
+  await manageAthletes.check();
+  await page
+    .getByLabel("Justificativa *")
+    .fill("Autorizar administração de atletas");
+  await page.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect(
+    page.getByText("Permissões atualizadas.", { exact: true }),
+  ).toBeVisible();
+
+  await page.goto("/auth/logout");
+  await login(page, { email: ownerEmail, password: ownerPassword });
+  await collaboratorPage.goto("/auth/logout");
+  await login(collaboratorPage, {
+    email: collaboratorEmail,
+    password: collaboratorPassword,
+  });
+  await collaboratorPage.goto(athletesPath);
+  await expect(
+    collaboratorPage.getByRole("link", { name: "Cadastrar atleta" }),
+  ).toBeVisible();
+
+  await mkdir(join(testInfo.outputDir, "i04.2"), { recursive: true });
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    await collaboratorPage.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(collaboratorPage, width);
+    await checkA11y(collaboratorPage, `I04.2 athletes listing ${width}px`);
+    await collaboratorPage.screenshot({
+      path: join(testInfo.outputDir, "i04.2", `athletes-list-${width}.png`),
+      fullPage: true,
+    });
+  }
+
+  const athleteName = `Atleta E2E ${suffix}`;
+  await collaboratorPage.setViewportSize({ width: 390, height: 844 });
+  await collaboratorPage.goto(`${athletesPath}/new`);
+  await expect(
+    collaboratorPage.getByRole("heading", {
+      name: "Cadastrar atleta",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await checkA11y(collaboratorPage, "I04.2 athlete registration form");
+  const fullName = collaboratorPage.getByLabel("Nome completo *");
+  await tabUntilFocused(collaboratorPage, fullName);
+  await fullName.fill(athleteName);
+  await collaboratorPage
+    .getByLabel("Justificativa *")
+    .fill("Cadastro manual no campeonato");
+  await collaboratorPage.screenshot({
+    path: join(testInfo.outputDir, "i04.2", "athlete-form-390.png"),
+    fullPage: true,
+  });
+  await collaboratorPage.setViewportSize({ width: 1440, height: 900 });
+  await expectNoHorizontalOverflow(collaboratorPage, 1440);
+  await collaboratorPage.screenshot({
+    path: join(testInfo.outputDir, "i04.2", "athlete-form-1440.png"),
+    fullPage: true,
+  });
+  await collaboratorPage
+    .getByRole("button", { name: "Cadastrar atleta" })
+    .click();
+  await expect(
+    collaboratorPage.getByText("Atleta cadastrada.", { exact: true }),
+  ).toBeVisible();
+  await collaboratorPage.getByRole("link", { name: "Ver cadastro" }).click();
+  await expect(
+    collaboratorPage.getByRole("heading", { name: athleteName }),
+  ).toBeVisible();
+  await expect(
+    collaboratorPage.getByText(
+      "Sem vínculo ativo com equipe neste campeonato.",
+    ),
+  ).toBeVisible();
+  await collaboratorPage.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalOverflow(collaboratorPage, 390);
+  await checkA11y(collaboratorPage, "I04.2 athlete details");
+  await collaboratorPage.screenshot({
+    path: join(testInfo.outputDir, "i04.2", "athlete-details-390.png"),
+    fullPage: true,
+  });
+  await collaboratorPage.setViewportSize({ width: 1440, height: 900 });
+  await collaboratorPage.screenshot({
+    path: join(testInfo.outputDir, "i04.2", "athlete-details-1440.png"),
+    fullPage: true,
+  });
+
+  await collaboratorPage.setViewportSize({ width: 390, height: 844 });
+  await collaboratorPage.goto(`${athletesPath}/new`);
+  await expect(
+    collaboratorPage.getByRole("heading", {
+      name: "Cadastrar atleta",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await collaboratorPage.getByLabel("Nome completo *").fill(athleteName);
+  await collaboratorPage
+    .getByLabel("Justificativa *")
+    .fill("Revisão de nome equivalente");
+  await collaboratorPage
+    .getByRole("button", { name: "Cadastrar atleta" })
+    .click();
+  await expect(
+    collaboratorPage.getByRole("alert", {
+      name: "Possível cadastro duplicado",
+    }),
+  ).toContainText(
+    "Encontramos uma atleta com nome equivalente neste campeonato.",
+  );
+  await expect(
+    collaboratorPage.getByRole("link", { name: "Utilizar cadastro existente" }),
+  ).toBeVisible();
+  await collaboratorPage.screenshot({
+    path: join(testInfo.outputDir, "i04.2", "athlete-duplicate-390.png"),
+    fullPage: true,
+  });
+  await checkA11y(collaboratorPage, "I04.2 potential duplicate confirmation");
+  await collaboratorPage
+    .getByRole("button", { name: "Confirmar que é outra atleta" })
+    .click();
+  await expect(
+    collaboratorPage.getByText("Atleta cadastrada.", { exact: true }),
+  ).toBeVisible();
+  await collaboratorPage.getByRole("link", { name: "Ver cadastro" }).click();
+  await expect(collaboratorPage).toHaveURL(
+    new RegExp(`${detailsPath}/athletes/[0-9a-f-]{36}$`, "i"),
+  );
+  const secondAthletePath = collaboratorPage.url();
+  const secondAthleteId = secondAthletePath.split("/").at(-1) as string;
+  expect(secondAthleteId).toMatch(/^[0-9a-f-]{36}$/i);
+
+  await collaboratorPage.goto(athletesPath);
+  await expect(
+    collaboratorPage.getByRole("link", { name: athleteName, exact: true }),
+  ).toHaveCount(2);
+  await collaboratorPage.setViewportSize({ width: 390, height: 844 });
+  await checkA11y(collaboratorPage, "I04.2 populated athlete listing mobile");
+  await collaboratorPage.screenshot({
+    path: join(testInfo.outputDir, "i04.2", "athletes-list-populated-390.png"),
+    fullPage: true,
+  });
+  await collaboratorPage.setViewportSize({ width: 1440, height: 900 });
+  await checkA11y(collaboratorPage, "I04.2 populated athlete listing desktop");
+  await collaboratorPage.screenshot({
+    path: join(testInfo.outputDir, "i04.2", "athletes-list-populated-1440.png"),
+    fullPage: true,
+  });
+
+  await collaboratorPage.goto("/auth/logout");
+  await login(collaboratorPage, {
+    email: collaboratorEmail,
+    password: collaboratorPassword,
+  });
+  await collaboratorPage.goto(athletesPath);
+  const search = collaboratorPage.getByLabel("Buscar atleta");
+  await tabUntilFocused(collaboratorPage, search);
+  await search.fill(athleteName);
+  await collaboratorPage.keyboard.press("Enter");
+  const matchingLinks = collaboratorPage.getByRole("link", {
+    name: athleteName,
+    exact: true,
+  });
+  await expect(matchingLinks).toHaveCount(2);
+  await matchingLinks.first().click();
+  await expect(collaboratorPage).toHaveURL(
+    new RegExp(`${detailsPath}/athletes/[0-9a-f-]{36}$`, "i"),
+  );
+  const firstAthletePath = collaboratorPage.url();
+  const editPath = `${firstAthletePath}/edit`;
+  const concurrentContext = await browser.newContext();
+  const concurrentPage = await concurrentContext.newPage();
+  await login(concurrentPage, {
+    email: collaboratorEmail,
+    password: collaboratorPassword,
+  });
+  await concurrentPage.goto(editPath);
+  await collaboratorPage.goto(editPath);
+  const editedName = `${athleteName} Editada`;
+  await collaboratorPage.getByLabel("Nome completo *").fill(editedName);
+  await collaboratorPage
+    .getByLabel("Justificativa *")
+    .fill("Corrigir nome cadastrado");
+  await collaboratorPage
+    .getByRole("button", { name: "Salvar alterações" })
+    .click();
+  await expect(
+    collaboratorPage.getByText("Cadastro atualizado.", { exact: true }),
+  ).toBeVisible();
+  const staleName = `${athleteName} Concorrente`;
+  await concurrentPage.getByLabel("Nome completo *").fill(staleName);
+  await concurrentPage
+    .getByLabel("Justificativa *")
+    .fill("Resolver alteração concorrente");
+  await concurrentPage
+    .getByRole("button", { name: "Salvar alterações" })
+    .click();
+  await expect(
+    concurrentPage
+      .locator('[role="alert"]')
+      .filter({ hasText: "O cadastro foi alterado por outra pessoa" }),
+  ).toHaveCount(1);
+  await expect(concurrentPage.getByLabel("Nome completo *")).toHaveValue(
+    staleName,
+  );
+  await concurrentPage
+    .getByRole("button", { name: "Manter minha edição e usar a versão atual" })
+    .click();
+  await concurrentPage
+    .getByRole("button", { name: "Salvar alterações" })
+    .click();
+  await expect(
+    concurrentPage.getByText("Cadastro atualizado.", { exact: true }),
+  ).toBeVisible();
+  await concurrentContext.close();
+
+  await collaboratorPage.goto("/auth/logout");
+  await login(collaboratorPage, {
+    email: collaboratorEmail,
+    password: collaboratorPassword,
+  });
+  await collaboratorPage.goto(firstAthletePath);
+  await collaboratorPage.getByRole("button", { name: "Excluir" }).click();
+  await collaboratorPage.setViewportSize({ width: 390, height: 844 });
+  const removalDialog = collaboratorPage.getByRole("dialog", {
+    name: "Excluir atleta?",
+  });
+  await checkA11y(collaboratorPage, "I04.2 athlete deletion confirmation");
+  await collaboratorPage.screenshot({
+    path: join(testInfo.outputDir, "i04.2", "athlete-removal-390.png"),
+    fullPage: true,
+  });
+  await removalDialog
+    .getByLabel("Justificativa *")
+    .fill("Excluir cadastro manual de teste");
+  const removeButton = removalDialog.getByRole("button", {
+    name: "Confirmar exclusão",
+  });
+  await tabUntilFocused(collaboratorPage, removeButton);
+  await collaboratorPage.keyboard.press("Enter");
+  await expect(removalDialog.getByRole("status")).toContainText(
+    "Atleta excluída permanentemente.",
+  );
+  await removalDialog.getByRole("button", { name: "Fechar" }).click();
+  await expect(collaboratorPage).toHaveURL(athletesPath);
+  await expect(
+    collaboratorPage.getByRole("link", { name: athleteName, exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    collaboratorPage.getByRole("link", { name: staleName, exact: true }),
+  ).toHaveCount(0);
+
+  await page.goto("/auth/logout");
+  await login(page, { email: ownerEmail, password: ownerPassword });
+  await page.goto(`${detailsPath}/collaborators/${collaboratorId}/permissions`);
+  await page
+    .getByRole("checkbox", { name: /Gerenciar atletas e elencos/ })
+    .uncheck();
+  await page
+    .getByLabel("Justificativa *")
+    .fill("Revogar administração de atletas");
+  await page.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect(
+    page.getByText("Permissões atualizadas.", { exact: true }),
+  ).toBeVisible();
+  await collaboratorPage.goto(`${athletesPath}/new`, {
+    waitUntil: "domcontentloaded",
+  });
+  await expect(
+    collaboratorPage.getByText("Acesso somente para leitura", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    collaboratorPage.getByRole("button", { name: "Cadastrar atleta" }),
+  ).toHaveCount(0);
+  await collaboratorPage.goto(`${athletesPath}/${secondAthleteId}/edit`);
+  await expect(
+    collaboratorPage.getByText("Acesso somente para leitura", { exact: true }),
+  ).toBeVisible();
+
+  const outsiderContext = await browser.newContext();
+  const outsiderPage = await outsiderContext.newPage();
+  await registerOrganizer(
+    outsiderPage,
+    `i042-outsider-${suffix}@squadra.test`,
+    "SquadraE2e!2026AthleteOutsider",
+  );
+  await outsiderPage.goto(`${athletesPath}/${secondAthleteId}`);
+  await expect(
+    outsiderPage.getByRole("heading", { name: "Esta página não existe" }),
+  ).toBeVisible();
+  await outsiderContext.close();
+  await collaboratorContext.close();
+  expect(directBackendRequests).toEqual([]);
+});
+
+test("I04.4 roster UI supports category rules, shirts, transfer and history", async ({
+  browser,
+  page,
+}, testInfo) => {
+  test.setTimeout(300_000);
+  const suffix = Date.now();
+  const ownerEmail = `i044-owner-${suffix}@squadra.test`;
+  const ownerPassword = "SquadraE2e!2026RosterOwner";
+  const directBackendRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).port === "8081")
+      directBackendRequests.push(request.url());
+  });
+  await registerOrganizer(page, ownerEmail, ownerPassword);
+  await page.goto("/championships/new");
+  await page.getByLabel("Nome do campeonato *").fill(`I04.4 Roster ${suffix}`);
+  await page.getByRole("button", { name: "Criar campeonato" }).click();
+  const detailsPath = await page
+    .getByRole("link", { name: "Ver detalhes do campeonato" })
+    .getAttribute("href");
+  expect(detailsPath).toMatch(/^\/championships\/[0-9a-f-]{36}$/i);
+  const teamsPath = `${detailsPath}/teams`;
+
+  async function createCategory(name: string) {
+    await page.goto(`${detailsPath}/categories/new`);
+    await expect(page.locator("form")).toHaveAttribute("data-hydrated", "true");
+    await page.getByLabel("Nome da categoria").fill(name);
+    await page.getByLabel("Justificativa *").fill(`Criar categoria ${name}`);
+    await page.getByRole("button", { name: "Criar categoria" }).click();
+    await page.getByRole("link", { name: "Ver categorias" }).click();
+    const href = await page
+      .locator("li")
+      .filter({ hasText: name })
+      .getByRole("link", { name: "Editar" })
+      .getAttribute("href");
+    return (href as string).split("/").at(-2) as string;
+  }
+
+  async function createTeam(categoryId: string, name: string) {
+    await page.goto(`${teamsPath}/new?categoryId=${categoryId}`);
+    await expect(page.locator("form")).toHaveAttribute("data-hydrated", "true");
+    await page.getByLabel(/Nome da equipe/).fill(name);
+    await page.getByLabel("Justificativa *").fill(`Cadastrar ${name}`);
+    await page.getByRole("button", { name: "Criar equipe" }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Equipe cadastrada." }),
+    ).toContainText("Equipe cadastrada.");
+    await page.getByRole("link", { name: "Ver equipes" }).click();
+    const rosterHref = await page
+      .getByRole("link", { name, exact: true })
+      .getAttribute("href");
+    expect(rosterHref).not.toBeNull();
+    return rosterHref as string;
+  }
+
+  const categoryA = await createCategory(`Sub-15 ${suffix}`);
+  const categoryB = await createCategory(`Sub-17 ${suffix}`);
+  await page.goto("/auth/logout");
+  await login(page, { email: ownerEmail, password: ownerPassword });
+  const teamAName = `Panteras ${suffix}`;
+  const teamBName = `Estrelas ${suffix}`;
+  const teamCName = `Águias ${suffix}`;
+  const rosterA = await createTeam(categoryA, teamAName);
+  const rosterB = await createTeam(categoryA, teamBName);
+  const rosterC = await createTeam(categoryB, teamCName);
+
+  const athleteName = `Atleta do Elenco ${suffix}`;
+  await page.goto(`${rosterA}/add`);
+  const createAndAddForm = page.locator("form").filter({
+    has: page.getByRole("heading", { name: "Cadastrar e adicionar atleta" }),
+  });
+  await createAndAddForm.getByLabel("Nome completo").fill(athleteName);
+  await createAndAddForm.getByLabel(/Número da camisa/).fill("0");
+  await createAndAddForm
+    .getByLabel("Justificativa")
+    .fill("Cadastro e associação atômicos");
+  const atomicSubmit = page.getByRole("button", {
+    name: "Cadastrar e adicionar",
+  });
+  await tabUntilFocused(page, atomicSubmit);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`${rosterA}$`));
+  await expect(page.getByText("Camisa 0", { exact: true })).toBeVisible();
+  await expect(page.getByText("Elenco atual · 1 atleta")).toBeVisible();
+  const athleteRow = page
+    .locator('ul[aria-label="Atletas ativas no elenco"] > li')
+    .filter({ hasText: athleteName });
+  const editHref = await athleteRow
+    .getByRole("link", { name: "Camisa" })
+    .getAttribute("href");
+  const originalMembershipId = (editHref as string).split("/").at(-2);
+  const detailsHref = await athleteRow
+    .getByRole("link", { name: athleteName, exact: true })
+    .getAttribute("href");
+  const athleteId = (detailsHref as string).split("/").at(-1);
+
+  const screenshots = join(testInfo.outputDir, "i04.4");
+  await mkdir(screenshots, { recursive: true });
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page, width);
+    await checkA11y(page, `I04.4 populated roster ${width}px`);
+    await page.screenshot({
+      path: join(screenshots, `roster-populated-${width}.png`),
+      fullPage: true,
+    });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // The duplicate warning can route the organizer to the existing registration,
+  // which may then be associated in a different category.
+  await page.goto(`${rosterC}/add`);
+  const duplicateCreateForm = page.locator("form").filter({
+    has: page.getByRole("heading", { name: "Cadastrar e adicionar atleta" }),
+  });
+  await duplicateCreateForm.getByLabel("Nome completo").fill(athleteName);
+  await duplicateCreateForm.getByLabel(/Número da camisa/).fill("0");
+  await duplicateCreateForm
+    .getByLabel("Justificativa")
+    .fill("Adicionar em outra categoria");
+  await page.getByRole("button", { name: "Cadastrar e adicionar" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Possível cadastro duplicado" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Utilizar cadastro existente" }).click();
+  const addExistingForm = page.locator("form").filter({
+    has: page.getByRole("heading", { name: "Adicionar atleta cadastrada" }),
+  });
+  await addExistingForm
+    .getByLabel("Justificativa")
+    .fill("Reutilizar cadastro na categoria seguinte");
+  await addExistingForm
+    .getByRole("button", { name: "Adicionar ao elenco" })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`${rosterC}$`));
+
+  await page.goto(`${rosterB}/add?athleteId=${athleteId}`);
+  const duplicateCategoryForm = page.locator("form").filter({
+    has: page.getByRole("heading", { name: "Adicionar atleta cadastrada" }),
+  });
+  await duplicateCategoryForm
+    .getByLabel("Justificativa")
+    .fill("Tentativa de segundo vínculo na categoria");
+  await duplicateCategoryForm
+    .getByRole("button", { name: "Adicionar ao elenco" })
+    .click();
+  await expect(duplicateCategoryForm.getByRole("alert")).toContainText(
+    "já pertence a uma equipe desta categoria",
+  );
+
+  const reserveName = `Reserva ${suffix}`;
+  await page.goto(`${rosterA}/add`);
+  const reserveCreateForm = page.locator("form").filter({
+    has: page.getByRole("heading", { name: "Cadastrar e adicionar atleta" }),
+  });
+  await reserveCreateForm.getByLabel("Nome completo").fill(reserveName);
+  await reserveCreateForm.getByLabel(/Número da camisa/).fill("0");
+  await reserveCreateForm
+    .getByLabel("Justificativa")
+    .fill("Teste de camisa duplicada");
+  await page.getByRole("button", { name: "Cadastrar e adicionar" }).click();
+  await expect(reserveCreateForm.getByRole("alert")).toContainText(
+    "já está atribuído",
+  );
+  await expect(reserveCreateForm.getByLabel("Nome completo")).toHaveValue(
+    reserveName,
+  );
+  await reserveCreateForm.getByLabel(/Número da camisa/).fill("1");
+  await page.getByRole("button", { name: "Cadastrar e adicionar" }).click();
+  await expect(page).toHaveURL(new RegExp(`${rosterA}$`));
+
+  await page.goto(editHref as string);
+  await page.getByLabel(/Número da camisa/).fill("7");
+  await page.getByLabel(/Justificativa/).fill("Atualizar camisa");
+  await page.getByRole("button", { name: "Salvar camisa" }).click();
+  await expect(page).toHaveURL(new RegExp(`${rosterA}$`));
+  const rowAfterEdit = page
+    .locator('ul[aria-label="Atletas ativas no elenco"] > li')
+    .filter({ hasText: athleteName });
+  const clearHref = await rowAfterEdit
+    .getByRole("link", { name: "Camisa" })
+    .getAttribute("href");
+  await page.goto(clearHref as string);
+  await page.getByLabel(/Número da camisa/).fill("");
+  await page.getByLabel(/Justificativa/).fill("Remover número da camisa");
+  await page.getByRole("button", { name: "Salvar camisa" }).click();
+  await expect(page.getByText("Sem número", { exact: true })).toBeVisible();
+
+  const rowBeforeTransfer = page
+    .locator('ul[aria-label="Atletas ativas no elenco"] > li')
+    .filter({ hasText: athleteName });
+  await rowBeforeTransfer.getByRole("link", { name: "Transferir" }).click();
+  await page
+    .getByLabel("Equipe de destino *")
+    .selectOption({ label: teamBName });
+  await page.getByLabel(/Número da camisa/).fill("4");
+  await page.getByLabel(/Justificativa/).fill("Transferir dentro da categoria");
+  await page.getByRole("button", { name: "Confirmar transferência" }).click();
+  await expect(page).toHaveURL(new RegExp(`${rosterB}$`));
+  const movedRow = page
+    .locator('ul[aria-label="Atletas ativas no elenco"] > li')
+    .filter({ hasText: athleteName });
+  const movedEditHref = await movedRow
+    .getByRole("link", { name: "Camisa" })
+    .getAttribute("href");
+  const movedMembershipId = (movedEditHref as string).split("/").at(-2);
+  expect(movedMembershipId).not.toBe(originalMembershipId);
+  await page.goto(rosterA);
+  await expect(
+    page.getByRole("link", { name: athleteName, exact: true }),
+  ).toHaveCount(0);
+  await page.goto(rosterB);
+  const movedActiveRow = page
+    .locator('ul[aria-label="Atletas ativas no elenco"] > li')
+    .filter({ hasText: athleteName });
+  await movedActiveRow.getByRole("button", { name: "Remover" }).click();
+  const removalDialog = page.getByRole("dialog", {
+    name: "Remover atleta do elenco?",
+  });
+  await removalDialog
+    .getByLabel(/Justificativa/)
+    .fill("Encerrar associação ativa");
+  await removalDialog
+    .getByRole("button", { name: "Remover do elenco" })
+    .click();
+  await expect(removalDialog).toBeHidden();
+  await page.goto(detailsHref as string);
+  await expect(
+    page.getByRole("link", { name: teamCName, exact: true }),
+  ).toBeVisible();
+
+  await page.goto(`${rosterB}/add?athleteId=${athleteId}`);
+  const reassociateForm = page.locator("form").filter({
+    has: page.getByRole("heading", { name: "Adicionar atleta cadastrada" }),
+  });
+  await reassociateForm.getByLabel(/Número da camisa/).fill("2");
+  await reassociateForm
+    .getByLabel("Justificativa")
+    .fill("Criar novo período de participação");
+  await reassociateForm
+    .getByRole("button", { name: "Adicionar ao elenco" })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`${rosterB}$`));
+  const reassociatedRow = page
+    .locator('ul[aria-label="Atletas ativas no elenco"] > li')
+    .filter({ hasText: athleteName });
+  const reassociatedHref = await reassociatedRow
+    .getByRole("link", { name: "Camisa" })
+    .getAttribute("href");
+  expect((reassociatedHref as string).split("/").at(-2)).not.toBe(
+    movedMembershipId,
+  );
+
+  async function removeFromRoster(
+    rosterPath: string,
+    name: string,
+    reason: string,
+  ) {
+    await page.goto(rosterPath);
+    const row = page
+      .locator('ul[aria-label="Atletas ativas no elenco"] > li')
+      .filter({ hasText: name });
+    await row.getByRole("button", { name: "Remover" }).click();
+    const dialog = page.getByRole("dialog", {
+      name: "Remover atleta do elenco?",
+    });
+    await dialog.getByLabel(/Justificativa/).fill(reason);
+    await dialog.getByRole("button", { name: "Remover do elenco" }).click();
+    await expect(dialog).toBeHidden();
+  }
+
+  await removeFromRoster(
+    rosterB,
+    athleteName,
+    "Encerrar reassociação de teste",
+  );
+  await removeFromRoster(
+    rosterC,
+    athleteName,
+    "Encerrar participação na categoria",
+  );
+  await page.goto(detailsHref as string);
+  await expect(
+    page.getByText("Sem vínculo ativo com equipe neste campeonato."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Excluir" }).click();
+  const athleteRemoval = page.getByRole("dialog", { name: "Excluir atleta?" });
+  await athleteRemoval
+    .getByLabel("Justificativa *")
+    .fill("Testar dependências históricas de roster");
+  await athleteRemoval
+    .getByRole("button", { name: "Confirmar exclusão" })
+    .click();
+  await expect(athleteRemoval.getByRole("alert")).toContainText(
+    "não pode ser excluída",
+  );
+
+  await page.goto(rosterB);
+  for (const width of [360, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page, width);
+    await checkA11y(page, `I04.4 empty roster ${width}px`);
+    await page.screenshot({
+      path: join(screenshots, `roster-empty-${width}.png`),
+      fullPage: true,
+    });
+  }
+
+  const collaboratorContext = await browser.newContext();
+  const collaboratorPage = await collaboratorContext.newPage();
+  collaboratorPage.on("request", (request) => {
+    if (new URL(request.url()).port === "8081") {
+      directBackendRequests.push(request.url());
+    }
+  });
+  const collaboratorEmail = `i044-collaborator-${suffix}@squadra.test`;
+  const collaboratorPassword = "SquadraE2e!2026RosterCollaborator";
+  await registerOrganizer(
+    collaboratorPage,
+    collaboratorEmail,
+    collaboratorPassword,
+  );
+  const { details: accountMenu, identifier: collaboratorId } =
+    await openAccountAndReadIdentifier(collaboratorPage, 390);
+  await accountMenu.locator("summary").click();
+  await page.goto("/auth/logout");
+  await login(page, { email: ownerEmail, password: ownerPassword });
+  await page.goto(`${detailsPath}/collaborators/invite`);
+  await page.getByLabel("Identificador Squadra *").fill(collaboratorId);
+  await page.getByRole("button", { name: "Enviar convite" }).click();
+  await expect(
+    page.getByText("Convite enviado", { exact: true }),
+  ).toBeVisible();
+  await collaboratorPage.goto("/dashboard");
+  await collaboratorPage.getByRole("link", { name: "Ver convite" }).click();
+  await collaboratorPage
+    .getByRole("button", { name: "Aceitar convite" })
+    .click();
+  await collaboratorPage
+    .getByRole("link", { name: "Acessar campeonato" })
+    .click();
+  await collaboratorPage.goto(rosterB);
+  await expect(
+    collaboratorPage.getByRole("link", { name: "Adicionar atleta" }),
+  ).toHaveCount(0);
+  await expect(
+    collaboratorPage.getByText("Acesso somente para leitura"),
+  ).toBeVisible();
+
+  await page.goto(`${detailsPath}/collaborators`);
+  const memberCard = page
+    .locator('[data-slot="card"]')
+    .filter({ hasText: collaboratorId });
+  const permissionHref = await memberCard
+    .getByRole("link", { name: "Editar permissões" })
+    .getAttribute("href");
+  await page.goto(permissionHref as string, { waitUntil: "networkidle" });
+  await expect(
+    page.getByRole("heading", { name: "Editar permissões" }),
+  ).toBeVisible();
+  await page
+    .getByRole("checkbox", { name: /Gerenciar atletas e elencos/ })
+    .check();
+  await page
+    .getByLabel("Justificativa *")
+    .fill("Permitir administração de elenco");
+  await page.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect(
+    page.getByText("Permissões atualizadas.", { exact: true }),
+  ).toBeVisible();
+  await collaboratorPage.goto("/auth/logout");
+  await login(collaboratorPage, {
+    email: collaboratorEmail,
+    password: collaboratorPassword,
+  });
+  await collaboratorPage.goto(rosterB);
+  await expect(
+    collaboratorPage.getByRole("link", { name: "Adicionar atleta" }),
+  ).toBeVisible();
+
+  await page.goto("/auth/logout");
+  await login(page, { email: ownerEmail, password: ownerPassword });
+  await page.goto(`${detailsPath}/collaborators/${collaboratorId}/permissions`);
+  await page
+    .getByRole("checkbox", { name: /Gerenciar atletas e elencos/ })
+    .uncheck();
+  await page
+    .getByLabel("Justificativa *")
+    .fill("Revogar administração de elenco");
+  await page.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect(
+    page.getByText("Permissões atualizadas.", { exact: true }),
+  ).toBeVisible();
+  await collaboratorPage.goto("/auth/logout");
+  await login(collaboratorPage, {
+    email: collaboratorEmail,
+    password: collaboratorPassword,
+  });
+  await collaboratorPage.goto(`${rosterB}/add`);
+  await expect(
+    collaboratorPage.getByText("Acesso somente para leitura"),
+  ).toBeVisible();
+  await expect(
+    collaboratorPage.getByRole("button", { name: "Adicionar ao elenco" }),
+  ).toHaveCount(0);
+  await collaboratorContext.close();
+
+  const outsiderContext = await browser.newContext();
+  const outsiderPage = await outsiderContext.newPage();
+  outsiderPage.on("request", (request) => {
+    if (new URL(request.url()).port === "8081") {
+      directBackendRequests.push(request.url());
+    }
+  });
+  await registerOrganizer(
+    outsiderPage,
+    `i044-outsider-${suffix}@squadra.test`,
+    "SquadraE2e!2026RosterOutsider",
+  );
+  await outsiderPage.goto(rosterB);
+  await expect(
+    outsiderPage.getByRole("heading", { name: "Esta página não existe" }),
+  ).toBeVisible();
+  await outsiderContext.close();
+  expect(directBackendRequests).toEqual([]);
+});
+
+test("adult athlete public disclosure authorization is explicit, private and revocable", async ({
+  browser,
+  page,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const suffix = Date.now();
+  const ownerEmail = `i045-authorization-${suffix}@squadra.test`;
+  const ownerPassword = "SquadraE2e!2026Authorization";
+  await registerOrganizer(page, ownerEmail, ownerPassword);
+
+  await page.goto("/championships/new");
+  await page
+    .getByLabel("Nome do campeonato *")
+    .fill(`I04.5 Privacidade ${suffix}`);
+  await page.getByRole("button", { name: "Criar campeonato" }).click();
+  const detailsLink = page.getByRole("link", {
+    name: "Ver detalhes do campeonato",
+  });
+  const detailsPath = await detailsLink.getAttribute("href");
+  expect(detailsPath).toMatch(/^\/championships\/[0-9a-f-]{36}$/i);
+
+  const athleteName = `Atleta adulta sintética ${suffix}`;
+  await page.goto(`${detailsPath}/athletes/new`);
+  await page.getByLabel("Nome completo *").fill(athleteName);
+  await page
+    .getByLabel("Justificativa *")
+    .fill("Cadastro sintético de validação");
+  await page.getByRole("button", { name: "Cadastrar atleta" }).click();
+  await expect(
+    page.getByText("Atleta cadastrada.", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Ver cadastro" }).click();
+  await expect(page.getByRole("heading", { name: athleteName })).toBeVisible();
+  const athleteDetailsPath = page.url();
+  await expect(
+    page.getByText(
+      "Não há autorização registrada. O cadastro permanece privado e não é publicado.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalOverflow(page, 390);
+  await checkA11y(page, "I04.5 private athlete details mobile");
+  await mkdir(join(testInfo.outputDir, "i04.5"), { recursive: true });
+  await page.screenshot({
+    path: join(testInfo.outputDir, "i04.5", "authorization-private-390.png"),
+    fullPage: true,
+  });
+
+  const concurrentContext = await browser.newContext();
+  const concurrentPage = await concurrentContext.newPage();
+  await login(concurrentPage, { email: ownerEmail, password: ownerPassword });
+  await concurrentPage.goto(`${athleteDetailsPath}/edit`);
+  await concurrentPage
+    .getByLabel("Nome completo *")
+    .fill(`${athleteName} Silva`);
+  await concurrentPage
+    .getByLabel("Justificativa *")
+    .fill("Correção concorrente do nome sintético");
+  await concurrentPage
+    .getByRole("button", { name: "Salvar alterações" })
+    .click();
+  await expect(
+    concurrentPage.getByText("Cadastro atualizado.", { exact: true }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Registrar autorização" }).click();
+  const grantDialog = page.getByRole("dialog", {
+    name: "Registrar autorização?",
+  });
+  await expect(grantDialog).toBeVisible();
+  const adultAttestation = grantDialog.getByLabel(
+    "Confirmo que esta atleta é adulta e elegível para esta autorização.",
+  );
+  const authorizationAttestation = grantDialog.getByLabel(
+    "Confirmo que a autorização para divulgar o nome e os números de camisa foi obtida.",
+  );
+  await tabUntilFocused(page, adultAttestation);
+  await adultAttestation.check();
+  await authorizationAttestation.check();
+  await grantDialog
+    .getByLabel("Justificativa *")
+    .fill("Autorização expressa confirmada para divulgação futura");
+  await grantDialog
+    .getByRole("button", { name: "Confirmar autorização" })
+    .click();
+  await expect(grantDialog.getByRole("alert")).toContainText(
+    "O cadastro foi alterado",
+  );
+  await expect(grantDialog.getByLabel("Justificativa *")).toHaveValue(
+    "Autorização expressa confirmada para divulgação futura",
+  );
+  await grantDialog
+    .getByRole("button", { name: "Revisar versão atual" })
+    .click();
+  await expect(
+    grantDialog.getByText(/Estado atual: sem autorização/),
+  ).toBeVisible();
+  await expect(adultAttestation).toBeChecked();
+  await expect(authorizationAttestation).toBeChecked();
+  await checkA11y(
+    page,
+    "I04.5 adult eligibility and authorization confirmation",
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expectNoHorizontalOverflow(page, 1440);
+  await checkA11y(page, "I04.5 adult eligibility and authorization desktop");
+  await page.screenshot({
+    path: join(testInfo.outputDir, "i04.5", "authorization-grant-1440.png"),
+    fullPage: true,
+  });
+  await grantDialog
+    .getByRole("button", { name: "Confirmar autorização" })
+    .click();
+  await expect(
+    page.getByText(
+      "Há autorização registrada para uso futuro do nome e dos números de camisa.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("status")
+      .getByText(
+        "Autorização registrada para uso futuro. Nada foi publicado.",
+        { exact: true },
+      ),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Não há página pública de atletas nesta etapa."),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Revogar autorização" }).click();
+  const revokeDialog = page.getByRole("dialog", {
+    name: "Revogar autorização?",
+  });
+  await expect(revokeDialog).toBeVisible();
+  await revokeDialog
+    .getByLabel("Justificativa *")
+    .fill("Pedido de revogação registrado");
+  await revokeDialog
+    .getByRole("button", { name: "Confirmar revogação" })
+    .click();
+  await expect(
+    page.getByText(
+      "Não há autorização registrada. O cadastro permanece privado e não é publicado.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("status")
+      .getByText("Autorização revogada. Nada foi publicado.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Registrar autorização" }),
+  ).toBeVisible();
+  await concurrentContext.close();
 });

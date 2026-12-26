@@ -3,13 +3,13 @@ package br.com.squadra;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import br.com.squadra.application.championship.ChampionshipMemberRepository;
-import br.com.squadra.application.championship.ChampionshipRepository;
-import br.com.squadra.application.championship.CreateChampionship;
 import br.com.squadra.application.championship.LocalIdentityNotProvisionedException;
-import br.com.squadra.application.user.AuthenticatedIdentity;
-import br.com.squadra.application.user.ReactiveUnitOfWork;
-import br.com.squadra.application.user.UserRepository;
+import br.com.squadra.application.championship.command.CreateChampionship;
+import br.com.squadra.application.championship.port.ChampionshipMemberRepository;
+import br.com.squadra.application.championship.port.ChampionshipRepository;
+import br.com.squadra.application.transaction.ReactiveUnitOfWork;
+import br.com.squadra.application.user.model.AuthenticatedIdentity;
+import br.com.squadra.application.user.port.UserRepository;
 import br.com.squadra.domain.championship.Championship;
 import br.com.squadra.domain.championship.ChampionshipMember;
 import br.com.squadra.domain.championship.MembershipRole;
@@ -105,7 +105,10 @@ class CreateChampionshipUseCaseTest {
               public Uni<List<ChampionshipMember>> listByChampionship(
                   UUID championshipId,
                   int fetchLimit,
-                  Optional<br.com.squadra.application.championship.ChampionshipCursor> cursor) {
+                  Optional<
+                          br.com.squadra.application.championship.member.query.model
+                              .ChampionshipCursor>
+                      cursor) {
                 return Uni.createFrom().item(List.of());
               }
 
@@ -167,7 +170,9 @@ class CreateChampionshipUseCaseTest {
           public Uni<List<ChampionshipMember>> listByChampionship(
               UUID championshipId,
               int fetchLimit,
-              Optional<br.com.squadra.application.championship.ChampionshipCursor> cursor) {
+              Optional<
+                      br.com.squadra.application.championship.member.query.model.ChampionshipCursor>
+                  cursor) {
             return Uni.createFrom().item(List.of());
           }
 

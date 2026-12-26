@@ -1,23 +1,28 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchReceivedInvitationById } from "@/lib/api/invitations";
-import { getAdminAccess } from "@/lib/auth/admin-access";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
+import { fetchReceivedInvitationById } from "@/features/invitations/server/api";
 import InvitationDetailsPage from "./page";
 
-vi.mock("@/lib/api/invitations", () => ({
+vi.mock("@/features/invitations/server/api", () => ({
   fetchReceivedInvitationById: vi.fn(),
 }));
-vi.mock("@/lib/api/championships", () => ({
+vi.mock("@/features/championships/server/api", () => ({
   ChampionshipApiError: class ChampionshipApiError extends Error {
     constructor(readonly kind: string) {
       super(kind);
     }
   },
 }));
-vi.mock("@/lib/auth/admin-access", () => ({ getAdminAccess: vi.fn() }));
-vi.mock("./invitation-decision-actions", () => ({
-  InvitationDecisionActions: () => <div>Invitation actions</div>,
+vi.mock("@/features/identity/server/admin-access", () => ({
+  getAdminAccess: vi.fn(),
 }));
+vi.mock(
+  "@/features/invitations/components/invitation-decision-actions",
+  () => ({
+    InvitationDecisionActions: () => <div>Invitation actions</div>,
+  }),
+);
 vi.mock("next/navigation", () => ({
   notFound: vi.fn(() => {
     throw new Error("not-found");

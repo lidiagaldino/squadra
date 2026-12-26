@@ -3,7 +3,7 @@ package br.com.squadra;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import br.com.squadra.infra.persistence.user.IdentityUniqueConstraint;
+import br.com.squadra.infra.persistence.user.repository.IdentityUniqueConstraint;
 import java.sql.SQLException;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;

@@ -5,14 +5,14 @@ import { AuthenticatedShell } from "@/components/layout/authenticated-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { ChampionshipApiError } from "@/lib/api/championships";
+import { ChampionshipApiError } from "@/features/championships/server/api";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
+import { InvitationDecisionActions } from "@/features/invitations/components/invitation-decision-actions";
+import { fetchReceivedInvitationById } from "@/features/invitations/server/api";
 import type {
   InvitationStatus,
   ReceivedInvitation,
-} from "@/lib/api/invitation-types";
-import { fetchReceivedInvitationById } from "@/lib/api/invitations";
-import { getAdminAccess } from "@/lib/auth/admin-access";
-import { InvitationDecisionActions } from "./invitation-decision-actions";
+} from "@/features/invitations/types";
 
 type PageProps = { params: Promise<{ invitationId: string }> };
 

@@ -4,15 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import br.com.squadra.application.championship.ChampionshipDetails;
 import br.com.squadra.application.championship.ChampionshipNotFoundException;
-import br.com.squadra.application.championship.ChampionshipQueryRepository;
-import br.com.squadra.application.championship.GetChampionshipDetails;
 import br.com.squadra.application.championship.LocalIdentityNotProvisionedException;
-import br.com.squadra.application.user.AuthenticatedIdentity;
-import br.com.squadra.application.user.CurrentIdentityProvider;
-import br.com.squadra.application.user.ReactiveUnitOfWork;
-import br.com.squadra.application.user.UserRepository;
+import br.com.squadra.application.championship.port.ChampionshipQueryRepository;
+import br.com.squadra.application.championship.query.GetChampionshipDetails;
+import br.com.squadra.application.championship.query.model.ChampionshipDetails;
+import br.com.squadra.application.transaction.ReactiveUnitOfWork;
+import br.com.squadra.application.user.model.AuthenticatedIdentity;
+import br.com.squadra.application.user.port.CurrentIdentityProvider;
+import br.com.squadra.application.user.port.UserRepository;
 import br.com.squadra.domain.championship.Championship;
 import br.com.squadra.domain.championship.MembershipRole;
 import br.com.squadra.domain.user.User;
@@ -142,11 +142,14 @@ class GetChampionshipDetailsTest {
     }
 
     @Override
-    public Uni<java.util.List<br.com.squadra.application.championship.ChampionshipListItem>>
+    public Uni<
+            java.util.List<
+                br.com.squadra.application.championship.query.model.ChampionshipListItem>>
         listByMember(
             UUID ignoredUserId,
             int ignoredFetchLimit,
-            Optional<br.com.squadra.application.championship.ChampionshipCursor> ignoredCursor) {
+            Optional<br.com.squadra.application.championship.member.query.model.ChampionshipCursor>
+                ignoredCursor) {
       throw new UnsupportedOperationException("details do not list championships");
     }
 

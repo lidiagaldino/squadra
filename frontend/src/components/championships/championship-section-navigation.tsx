@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ChampionshipDetails } from "@/lib/api/championship-types";
+import type { ChampionshipDetails } from "@/features/championships/types";
 
 export function ChampionshipSectionNavigation({
   championshipId,
@@ -8,13 +8,20 @@ export function ChampionshipSectionNavigation({
 }: {
   championshipId: string;
   membershipRole: ChampionshipDetails["membershipRole"];
-  active: "details" | "categories" | "teams" | "organizers" | "invitations";
+  active:
+    | "details"
+    | "categories"
+    | "teams"
+    | "athletes"
+    | "organizers"
+    | "invitations";
 }) {
   const base = `/championships/${encodeURIComponent(championshipId)}`;
   const tabs = [
     { id: "details", label: "Informações", href: base },
     { id: "categories", label: "Categorias", href: `${base}/categories` },
     { id: "teams", label: "Equipes", href: `${base}/teams` },
+    { id: "athletes", label: "Atletas", href: `${base}/athletes` },
     ...(membershipRole === "OWNER"
       ? [
           {

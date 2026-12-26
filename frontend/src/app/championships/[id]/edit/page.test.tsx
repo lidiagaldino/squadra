@@ -1,13 +1,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchChampionshipDetails } from "@/lib/api/championships";
-import { getAdminAccess } from "@/lib/auth/admin-access";
+import { fetchChampionshipDetails } from "@/features/championships/server/api";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
 import EditChampionshipPage from "./page";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/lib/auth/admin-access", () => ({ getAdminAccess: vi.fn() }));
-vi.mock("@/lib/api/championships", () => ({
+vi.mock("@/features/identity/server/admin-access", () => ({
+  getAdminAccess: vi.fn(),
+}));
+vi.mock("@/features/championships/server/api", () => ({
   ChampionshipApiError: class ChampionshipApiError extends Error {
     constructor(readonly kind: string) {
       super(kind);

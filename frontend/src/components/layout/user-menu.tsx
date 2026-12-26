@@ -1,11 +1,6 @@
 import { ChevronDown, LogOut } from "lucide-react";
+import type { OrganizerProfile } from "@/features/identity/types";
 import { CopySquadraIdentifier } from "./copy-squadra-identifier";
-
-export type OrganizerProfile = {
-  localUserId: string;
-  displayName: string;
-  email: string | null;
-};
 
 function initialsFor(profile: OrganizerProfile) {
   const name = profile.displayName.trim();

@@ -28,6 +28,8 @@ class TeamMigrationUpgradeTest {
     UUID collaborator = UUID.randomUUID();
     UUID championship = UUID.randomUUID();
     UUID category = UUID.randomUUID();
+    UUID team = UUID.randomUUID();
+    UUID athlete = UUID.randomUUID();
     UUID auditEvent = UUID.randomUUID();
 
     try {
@@ -92,6 +94,35 @@ class TeamMigrationUpgradeTest {
           .schemas(schema)
           .defaultSchema(schema)
           .locations("classpath:db/migration")
+          .target(MigrationVersion.fromVersion("11"))
+          .load()
+          .migrate();
+
+      try (Connection connection = dataSource.getConnection();
+          Statement statement = connection.createStatement()) {
+        connection.setSchema(schema);
+        statement.execute(
+            "INSERT INTO teams (id,championship_id,category_id,name,canonical_name,created_at,updated_at) VALUES ('"
+                + team
+                + "','"
+                + championship
+                + "','"
+                + category
+                + "','Legacy team','legacy team',now(),now())");
+        statement.execute(
+            "INSERT INTO athletes (id,championship_id,full_name,canonical_name,created_at,updated_at) VALUES ('"
+                + athlete
+                + "','"
+                + championship
+                + "','Legacy athlete','legacy athlete',now(),now())");
+      }
+
+      Flyway.configure()
+          .dataSource(flyway.getConfiguration().getDataSource())
+          .schemas(schema)
+          .defaultSchema(schema)
+          .locations("classpath:db/migration")
+          .target(MigrationVersion.fromVersion("12"))
           .load()
           .migrate();
 
@@ -117,25 +148,92 @@ class TeamMigrationUpgradeTest {
                     + championship
                     + "' AND permission_code='MANAGE_TEAMS'"));
         assertEquals(
+            0L,
+            scalar(
+                statement,
+                "SELECT count(*) FROM championship_member_permissions WHERE championship_id='"
+                    + championship
+                    + "' AND permission_code='MANAGE_ATHLETES'"));
+        statement.execute(
+            "INSERT INTO championship_member_permissions (championship_id,user_id,permission_code) VALUES ('"
+                + championship
+                + "','"
+                + collaborator
+                + "','MANAGE_ATHLETES')");
+        assertEquals(
+            1L,
+            scalar(
+                statement,
+                "SELECT count(*) FROM championship_member_permissions WHERE championship_id='"
+                    + championship
+                    + "' AND permission_code='MANAGE_ATHLETES'"));
+        assertEquals(
             1L, scalar(statement, "SELECT count(*) FROM categories WHERE id='" + category + "'"));
         assertEquals(
             1L,
             scalar(
                 statement,
                 "SELECT count(*) FROM business_audit_events WHERE id='" + auditEvent + "'"));
-        statement.execute(
-            "INSERT INTO teams (id,championship_id,category_id,name,canonical_name,created_at,updated_at) VALUES ('"
-                + UUID.randomUUID()
-                + "','"
-                + championship
-                + "','"
-                + category
-                + "','Legacy team','legacy team',now(),now())");
+        assertEquals(
+            1L,
+            scalar(
+                statement,
+                "SELECT count(*) FROM athletes WHERE id='"
+                    + athlete
+                    + "' AND championship_id='"
+                    + championship
+                    + "'"));
         assertEquals(
             1L,
             scalar(
                 statement,
                 "SELECT count(*) FROM teams WHERE championship_id='" + championship + "'"));
+        UUID membership = UUID.randomUUID();
+        statement.execute(
+            "INSERT INTO team_roster_memberships (id,championship_id,category_id,team_id,athlete_id,shirt_number,associated_at,version) VALUES ('"
+                + membership
+                + "','"
+                + championship
+                + "','"
+                + category
+                + "','"
+                + team
+                + "','"
+                + athlete
+                + "',99,now(),0)");
+        assertEquals(
+            1L,
+            scalar(
+                statement,
+                "SELECT count(*) FROM team_roster_memberships WHERE id='" + membership + "'"));
+      }
+
+      Flyway.configure()
+          .dataSource(flyway.getConfiguration().getDataSource())
+          .schemas(schema)
+          .defaultSchema(schema)
+          .locations("classpath:db/migration")
+          .target(MigrationVersion.fromVersion("13"))
+          .load()
+          .migrate();
+
+      try (Connection connection = dataSource.getConnection();
+          Statement statement = connection.createStatement()) {
+        connection.setSchema(schema);
+        assertEquals(
+            1L,
+            scalar(
+                statement,
+                "SELECT count(*) FROM athletes WHERE id='"
+                    + athlete
+                    + "' AND public_roster_authorized=false"
+                    + " AND public_roster_authorization_changed_by IS NULL"
+                    + " AND public_roster_authorization_changed_at IS NULL"));
+        assertEquals(
+            1L,
+            scalar(
+                statement,
+                "SELECT count(*) FROM business_audit_events WHERE id='" + auditEvent + "'"));
       }
     } finally {
       try (Connection connection = dataSource.getConnection();

@@ -6,10 +6,10 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   ChampionshipApiError,
   fetchChampionshipDetails,
-} from "@/lib/api/championships";
-import { fetchSentChampionshipInvitationPage } from "@/lib/api/members";
-import { getAdminAccess } from "@/lib/auth/admin-access";
-import { SentInvitationsList } from "../sent-invitations-list";
+} from "@/features/championships/server/api";
+import { SentInvitationsList } from "@/features/collaboration/components/sent-invitations-list";
+import { fetchSentChampionshipInvitationPage } from "@/features/collaboration/server/api";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
 
 type PageProps = {
   params: Promise<{ id: string }>;

@@ -5,12 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import br.com.squadra.application.championship.ChampionshipDetails;
 import br.com.squadra.application.championship.ChampionshipNotFoundException;
-import br.com.squadra.application.championship.GetChampionshipDetails;
 import br.com.squadra.application.championship.LocalIdentityNotProvisionedException;
+import br.com.squadra.application.championship.query.GetChampionshipDetails;
+import br.com.squadra.application.championship.query.model.ChampionshipDetails;
 import br.com.squadra.domain.championship.Championship;
 import br.com.squadra.domain.championship.MembershipRole;
+import br.com.squadra.resources.v1.championship.resource.ChampionshipDetailsResource;
+import br.com.squadra.resources.v1.championship.response.ChampionshipDetailsResponse;
 import io.quarkus.security.identity.SecurityIdentity;
 import io.smallrye.mutiny.Uni;
 import jakarta.ws.rs.core.Response;
@@ -84,7 +86,12 @@ class ChampionshipDetailsResourceUnitTest {
     assertEquals(championship.id(), body.id());
     assertEquals(MembershipRole.OWNER.name(), body.membershipRole());
     assertEquals(
-        List.of("READ_CHAMPIONSHIP", "EDIT_CHAMPIONSHIP", "MANAGE_CATEGORIES", "MANAGE_TEAMS"),
+        List.of(
+            "READ_CHAMPIONSHIP",
+            "EDIT_CHAMPIONSHIP",
+            "MANAGE_CATEGORIES",
+            "MANAGE_TEAMS",
+            "MANAGE_ATHLETES"),
         body.effectivePermissions());
     assertEquals(0, body.version());
   }

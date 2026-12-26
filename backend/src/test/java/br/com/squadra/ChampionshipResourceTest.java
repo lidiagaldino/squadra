@@ -380,7 +380,11 @@ class ChampionshipResourceTest {
             "effectivePermissions",
             org.hamcrest.Matchers.equalTo(
                 List.of(
-                    "READ_CHAMPIONSHIP", "EDIT_CHAMPIONSHIP", "MANAGE_CATEGORIES", "MANAGE_TEAMS")))
+                    "READ_CHAMPIONSHIP",
+                    "EDIT_CHAMPIONSHIP",
+                    "MANAGE_CATEGORIES",
+                    "MANAGE_TEAMS",
+                    "MANAGE_ATHLETES")))
         .body("version", org.hamcrest.Matchers.equalTo(0));
     assertEquals(
         1, count("SELECT count(*) FROM championships WHERE id = $1", Tuple.of(championshipId)));

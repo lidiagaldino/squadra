@@ -16,12 +16,12 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import type { ChampionshipDetails } from "@/lib/api/championship-types";
 import {
   ChampionshipApiError,
   fetchChampionshipDetails,
-} from "@/lib/api/championships";
-import { getAdminAccess } from "@/lib/auth/admin-access";
+} from "@/features/championships/server/api";
+import type { ChampionshipDetails } from "@/features/championships/types";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
 
 type PageProps = { params: Promise<{ id: string }> };
 

@@ -12,12 +12,15 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "sh ../scripts/e2e.sh",
+    "test:performance": "SQUADRA_PERF_K6=true sh ../scripts/e2e.sh --grep 'isolated k6 baseline' --workers=1",
     "test:e2e:raw": "playwright test"
   },
   "dependencies": {
     "@auth0/nextjs-auth0": "4.34.0",
     "@base-ui/react": "1.9.0",
     "@opentelemetry/api": "1.9.0",
+    "@opentelemetry/exporter-metrics-otlp-proto": "0.222.0",
+    "@opentelemetry/sdk-metrics": "2.12.1",
     "@vercel/otel": "2.3.0",
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
@@ -42,7 +45,7 @@
     "vitest": "5.1.2"
   },
   "engines": {
-    "node": ">=26.0.0 <27",
+    "node": ">=26.15.1 <27",
     "pnpm": ">=12.0.0 <13"
   },
   "packageManager": "pnpm@12.27.0"

@@ -1,18 +1,18 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ChampionshipList } from "@/components/dashboard/championship-list";
-import { ReceivedInvitationsPanel } from "@/components/dashboard/received-invitations-panel";
-import { fetchChampionshipPage } from "@/lib/api/championships";
-import { getAdminAccess } from "@/lib/auth/admin-access";
+import { ChampionshipList } from "@/features/championships/components/championship-list";
+import { fetchChampionshipPage } from "@/features/championships/server/api";
+import { getAdminAccess } from "@/features/identity/server/admin-access";
+import { ReceivedInvitationsPanel } from "@/features/invitations/components/received-invitations-panel";
 import DashboardLoading from "./loading";
 import DashboardPage from "./page";
 
-vi.mock("@/lib/auth/admin-access", () => ({
+vi.mock("@/features/identity/server/admin-access", () => ({
   getAdminAccess: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
-vi.mock("@/lib/api/championships", () => ({
+vi.mock("@/features/championships/server/api", () => ({
   ChampionshipApiError: class ChampionshipApiError extends Error {
     constructor(readonly kind: string) {
       super(kind);
@@ -20,14 +20,9 @@ vi.mock("@/lib/api/championships", () => ({
   },
   fetchChampionshipPage: vi.fn(),
 }));
-vi.mock("@/lib/api/invitations", () => ({
+vi.mock("@/features/invitations/server/api", () => ({
   fetchReceivedInvitationPage: vi.fn(),
 }));
-vi.mock("@/app/dashboard/invitation-actions", () => ({
-  loadReceivedInvitationsAction: vi.fn(),
-  retryReceivedInvitationsAction: vi.fn(),
-}));
-
 const getAdminAccessMock = vi.mocked(getAdminAccess);
 const fetchChampionshipPageMock = vi.mocked(fetchChampionshipPage);
 const emptyInvitations = {
