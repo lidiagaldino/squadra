@@ -952,7 +952,14 @@ test("category administration uses championship permissions and real backend dat
   });
   await expect(recipientPage.getByText(championshipName)).toBeVisible();
   await recipientPage.getByRole("link", { name: "Ver convite" }).click();
-  await recipientPage.getByRole("button", { name: "Aceitar convite" }).click();
+  const acceptInvitation = recipientPage.getByRole("button", {
+    name: "Aceitar convite",
+  });
+  await expect(acceptInvitation).toHaveAttribute("data-hydrated", "true");
+  await acceptInvitation.click();
+  await expect(
+    recipientPage.getByText("Convite aceito", { exact: true }),
+  ).toBeVisible();
   await recipientPage.getByRole("link", { name: "Acessar campeonato" }).click();
   await recipientPage.getByRole("link", { name: "Categorias" }).click();
   await expect(
@@ -968,6 +975,7 @@ test("category administration uses championship permissions and real backend dat
     recipientPage.getByText("Acesso somente para leitura", { exact: true }),
   ).toBeVisible();
 
+  await page.reload();
   const recipientCard = page
     .locator('[data-slot="card"]')
     .filter({ hasText: recipientUserId });

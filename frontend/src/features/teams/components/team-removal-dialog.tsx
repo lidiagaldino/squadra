@@ -94,14 +94,14 @@ export function TeamRemovalDialog({
           Remover
         </button>
       </div>
-      <details className="relative ml-auto w-fit open:z-40 lg:hidden">
+      <details className="ml-auto w-full lg:hidden">
         <summary
           aria-label={`Ações da equipe ${team.name}`}
-          className="flex size-11 scroll-mb-32 cursor-pointer list-none items-center justify-center rounded-lg border border-outline-variant text-on-surface hover:bg-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden"
+          className="ml-auto flex size-11 scroll-mb-32 cursor-pointer list-none items-center justify-center rounded-lg border border-outline-variant text-on-surface hover:bg-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden"
         >
           <EllipsisVertical aria-hidden="true" className="size-5" />
         </summary>
-        <div className="absolute right-0 bottom-full z-20 mb-2 flex min-w-40 flex-col rounded-lg border border-outline-variant bg-surface-container-lowest p-1 shadow-lg">
+        <div className="ml-auto mt-2 flex w-fit min-w-40 flex-col rounded-lg border border-outline-variant bg-surface-container-lowest p-1 shadow-lg">
           <Link
             className="inline-flex min-h-11 items-center rounded-md px-3 text-sm font-semibold hover:bg-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             href={editHref}

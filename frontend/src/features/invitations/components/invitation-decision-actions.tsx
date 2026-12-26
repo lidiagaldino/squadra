@@ -3,7 +3,7 @@
 import { ArrowRight, LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -27,6 +27,11 @@ export function InvitationDecisionActions({
   const router = useRouter();
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [isPending, startTransition] = useTransition();
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
 
   function submit(action: "accept" | "decline") {
     if (
@@ -114,6 +119,7 @@ export function InvitationDecisionActions({
       <div className="flex flex-col gap-3 sm:flex-row">
         <Button
           className="min-h-11 w-full sm:w-auto"
+          data-hydrated={hydrated}
           disabled={isPending}
           onClick={() => submit("accept")}
         >
@@ -124,6 +130,7 @@ export function InvitationDecisionActions({
         </Button>
         <Button
           className="min-h-11 w-full sm:w-auto"
+          data-hydrated={hydrated}
           disabled={isPending}
           onClick={() => submit("decline")}
           variant="outline"
