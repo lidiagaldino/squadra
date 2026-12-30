@@ -11,6 +11,7 @@ COPY --chown=squadra:squadra target/quarkus-app/lib/ ./lib/
 COPY --chown=squadra:squadra target/quarkus-app/quarkus-run.jar ./
 COPY --chown=squadra:squadra target/quarkus-app/app/ ./app/
 COPY --chown=squadra:squadra target/quarkus-app/quarkus/ ./quarkus/
+COPY --chown=squadra:squadra certs/supabase-staging-ca.crt ./certs/supabase-staging-ca.crt
 
 ENV QUARKUS_HTTP_HOST=0.0.0.0
 ENV QUARKUS_HTTP_PORT=8080
