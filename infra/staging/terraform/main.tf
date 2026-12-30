@@ -185,8 +185,8 @@ resource "google_billing_budget" "staging" {
   }
   amount {
     specified_amount {
-      currency_code = "USD"
-      units         = tostring(var.monthly_budget_alert_usd)
+      currency_code = "BRL"
+      units         = tostring(var.monthly_budget_alert_brl)
     }
   }
   threshold_rules {
@@ -205,7 +205,7 @@ resource "google_billing_budget" "staging" {
       error_message = "Set billing_account_id before enabling budget alerts."
     }
     precondition {
-      condition     = var.monthly_budget_alert_usd > 0
+      condition     = var.monthly_budget_alert_brl > 0
       error_message = "The budget alert amount must be greater than zero."
     }
   }

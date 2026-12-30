@@ -64,8 +64,8 @@ variable "billing_account_id" {
   default     = ""
 }
 
-variable "monthly_budget_alert_usd" {
-  description = "Owner-approved monthly staging alert amount; this does not cap spending."
+variable "monthly_budget_alert_brl" {
+  description = "Owner-approved monthly staging alert amount in BRL; this does not cap spending."
   type        = number
   default     = 5
 }

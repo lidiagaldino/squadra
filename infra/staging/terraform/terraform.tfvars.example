@@ -6,7 +6,7 @@ github_deploy_branch      = "main"
 github_deploy_environment = "staging"
 region                    = "southamerica-east1"
 
-# Set only after the owner approves the proposed alert and confirms a billing account.
+# Owner-approved staging alert amount. Alerts do not cap spending.
 enable_budget_alerts       = false
 billing_account_id         = ""
-monthly_budget_alert_usd   = 5
+monthly_budget_alert_brl   = 5
