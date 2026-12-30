@@ -2,3 +2,5 @@
 !target/
 !target/quarkus-app/
 !target/quarkus-app/**
+!certs/
+!certs/supabase-staging-ca.crt

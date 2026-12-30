@@ -329,13 +329,14 @@ jobs:
           API_IMAGE: ${{ steps.images.outputs.api_image }}
         run: |
           set -euo pipefail
+          jdbc_url="${DB_JDBC_URL}&sslrootcert=/work/certs/supabase-staging-ca.crt"
           gcloud run jobs deploy squadra-migrate-staging \
             --image "$API_IMAGE" \
             --region "$REGION" \
             --service-account "$MIGRATION_SERVICE_ACCOUNT" \
             --command java \
             --args='-cp,quarkus-run.jar:app/*:lib/*,br.com.squadra.infra.migration.FlywayMigrationCommand' \
-            --set-env-vars="DB_JDBC_URL=${DB_JDBC_URL},DB_MIGRATION_USERNAME=${DB_MIGRATION_USERNAME}" \
+            --set-env-vars="DB_JDBC_URL=${jdbc_url},DB_MIGRATION_USERNAME=${DB_MIGRATION_USERNAME}" \
             --set-secrets="DB_MIGRATION_PASSWORD=db-migration-password:${DB_MIGRATION_PASSWORD_VERSION}" \
             --cpu=1 --memory=1Gi --max-retries=0 --task-timeout=10m --quiet
           gcloud run jobs execute squadra-migrate-staging --region "$REGION" --wait --quiet
@@ -346,6 +347,7 @@ jobs:
           API_IMAGE: ${{ steps.images.outputs.api_image }}
         run: |
           set -euo pipefail
+          jdbc_url="${DB_JDBC_URL}&sslrootcert=/work/certs/supabase-staging-ca.crt"
           gcloud run deploy squadra-api-staging \
             --image "$API_IMAGE" \
             --region "$REGION" \
@@ -357,7 +359,7 @@ jobs:
             --concurrency "$API_CONCURRENCY" \
             --timeout "${REQUEST_TIMEOUT_SECONDS}s" \
             --cpu-throttling \
-            --set-env-vars="QUARKUS_HTTP_PORT=8080,QUARKUS_FLYWAY_MIGRATE_AT_START=false,QUARKUS_OTEL_ENABLED=false,OIDC_ISSUER=${AUTH0_ISSUER},OIDC_AUDIENCE=${AUTH0_AUDIENCE},DB_USERNAME=${DB_RUNTIME_USERNAME},DB_REACTIVE_URL=${DB_REACTIVE_URL},DB_JDBC_URL=${DB_JDBC_URL},DB_REACTIVE_MAX_SIZE=5" \
+            --set-env-vars="QUARKUS_HTTP_PORT=8080,QUARKUS_FLYWAY_MIGRATE_AT_START=false,QUARKUS_OTEL_ENABLED=false,OIDC_ISSUER=${AUTH0_ISSUER},OIDC_AUDIENCE=${AUTH0_AUDIENCE},DB_USERNAME=${DB_RUNTIME_USERNAME},DB_REACTIVE_URL=${DB_REACTIVE_URL},DB_JDBC_URL=${jdbc_url},DB_REACTIVE_TRUST_CERT_PEM=true,DB_REACTIVE_TRUST_CERT_PEM_PATH=/work/certs/supabase-staging-ca.crt,DB_HOSTNAME_VERIFICATION_ALGORITHM=HTTPS,DB_REACTIVE_MAX_SIZE=5" \
             --set-secrets="DB_PASSWORD=db-runtime-password:${DB_RUNTIME_PASSWORD_VERSION}" \
             --quiet
 
